@@ -1,0 +1,13 @@
+{
+  "name": "co-presence",
+  "version": "1.0.0",
+  "private": true,
+  "description": "同频：和好友在同一个房间里实时看到彼此的当前状态",
+  "main": "server.js",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node server.js"
+  }
+}

@@ -1,0 +1,402 @@
+'use strict';
+
+const {
+  app, BrowserWindow, ipcMain, screen, powerMonitor,
+  shell, systemPreferences, Tray, Menu, nativeImage
+} = require('electron');
+const path = require('node:path');
+const fs = require('node:fs');
+
+const COMPACT = { width: 260, height: 312 };
+const EXPANDED = { width: 356, height: 612 };
+
+let win = null;
+let tray = null;
+let sampler = null;
+let stats = { keys: 0, moves: 0 };
+const recent = [];
+const hook = { active: false, error: '' };
+let clickThrough = false;
+let alwaysOnTop = true;
+let currentMode = 'auto';
+
+function todayKey() {
+  const d = new Date();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${d.getFullYear()}-${m}-${day}`;
+}
+
+function configPath() {
+  return path.join(app.getPath('userData'), 'config.json');
+}
+
+function readConfig() {
+  try {
+    return JSON.parse(fs.readFileSync(configPath(), 'utf8'));
+  } catch (err) {
+    return {};
+  }
+}
+
+function writeConfig(patch) {
+  const next = Object.assign({}, readConfig(), patch || {});
+  try {
+    fs.mkdirSync(path.dirname(configPath()), { recursive: true });
+    fs.writeFileSync(configPath(), JSON.stringify(next, null, 2));
+  } catch (err) {
+    // 写入失败不影响桌宠运行
+  }
+  return next;
+}
+
+function getDailyStats() {
+  const cfg = readConfig();
+  const today = todayKey();
+  const ds = cfg.dailyStats;
+  if (ds && ds.date === today) {
+    return {
+      date: today,
+      keys: Number(ds.keys) || 0,
+      moves: Number(ds.moves) || 0,
+      focusMinutes: Number(ds.focusMinutes) || 0,
+    };
+  }
+  return { date: today, keys: 0, moves: 0, focusMinutes: 0 };
+}
+
+function addDailyActivity(keys, moves) {
+  if (!keys && !moves) return getDailyStats();
+  const ds = getDailyStats();
+  ds.keys += keys;
+  ds.moves += moves;
+  writeConfig({ dailyStats: ds });
+  return ds;
+}
+
+function startInputHook() {
+  if (hook.active) return;
+  try {
+    const { uIOhook } = require('uiohook-napi');
+    if (!hook.bound) {
+      uIOhook.on('keydown', () => {
+        stats.keys += 1;
+        if (win && !win.isDestroyed() && !win.webContents.isDestroyed()) {
+          win.webContents.send('pet:key');
+        }
+      });
+      uIOhook.on('mousemove', () => { stats.moves += 1; });
+      hook.bound = true;
+    }
+    uIOhook.start();
+    hook.active = true;
+    hook.error = '';
+  } catch (err) {
+    hook.error = String((err && err.message) || err || 'unavailable');
+  }
+}
+
+function clampBounds(bounds) {
+  const display = screen.getDisplayMatching(bounds);
+  const wa = display.workArea;
+  const x = Math.max(wa.x, Math.min(bounds.x, wa.x + wa.width - bounds.width));
+  const y = Math.max(wa.y, Math.min(bounds.y, wa.y + wa.height - bounds.height));
+  return { x: Math.round(x), y: Math.round(y), width: bounds.width, height: bounds.height };
+}
+
+function createTrayIcon() {
+  // 18x18 双圆环同频极简图标（兼容 macOS Template）
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 18 18">
+    <circle cx="9" cy="9" r="7" fill="none" stroke="black" stroke-width="1.8"/>
+    <circle cx="9" cy="9" r="3" fill="black"/>
+  </svg>`;
+  const img = nativeImage.createFromDataURL('data:image/svg+xml;base64,' + Buffer.from(svg).toString('base64'));
+  if (process.platform === 'darwin') img.setTemplateImage(true);
+  return img;
+}
+
+function rebuildTrayMenu() {
+  if (!tray) return;
+  const visible = win && !win.isDestroyed() && win.isVisible();
+  const setMode = (mode) => {
+    currentMode = mode;
+    if (win && !win.isDestroyed()) win.webContents.send('pet:set-mode', mode);
+    rebuildTrayMenu();
+  };
+  const menu = Menu.buildFromTemplate([
+    { label: '同频桌宠', enabled: false },
+    { type: 'separator' },
+    {
+      label: visible ? '隐藏桌宠' : '显示桌宠',
+      click: () => {
+        if (!win || win.isDestroyed()) return;
+        if (win.isVisible()) win.hide();
+        else { win.show(); win.focus(); }
+        rebuildTrayMenu();
+      }
+    },
+    {
+      label: '鼠标穿透（防误触）',
+      type: 'checkbox',
+      checked: clickThrough,
+      click: (item) => {
+        clickThrough = item.checked;
+        if (win && !win.isDestroyed()) {
+          win.setIgnoreMouseEvents(clickThrough, { forward: true });
+          win.webContents.send('pet:click-through', clickThrough);
+        }
+      }
+    },
+    {
+      label: '窗口置顶',
+      type: 'checkbox',
+      checked: alwaysOnTop,
+      click: (item) => {
+        alwaysOnTop = item.checked;
+        if (win && !win.isDestroyed()) {
+          win.setAlwaysOnTop(alwaysOnTop, alwaysOnTop ? 'floating' : 'normal');
+        }
+      }
+    },
+    { type: 'separator' },
+    { label: '状态：自动识别', type: 'radio', checked: currentMode === 'auto', click: () => setMode('auto') },
+    { label: '状态：专注中', type: 'radio', checked: currentMode === 'focus', click: () => setMode('focus') },
+    { label: '状态：开会中', type: 'radio', checked: currentMode === 'meeting', click: () => setMode('meeting') },
+    { label: '状态：摸鱼中', type: 'radio', checked: currentMode === 'break', click: () => setMode('break') },
+    { type: 'separator' },
+    { label: '退出同频桌宠', click: () => app.quit() }
+  ]);
+  tray.setContextMenu(menu);
+}
+
+function createTray() {
+  try {
+    tray = new Tray(createTrayIcon());
+    tray.setToolTip('同频桌宠 · Co-Presence');
+    tray.on('click', () => {
+      if (process.platform !== 'darwin' && win && !win.isDestroyed()) {
+        if (win.isVisible()) win.hide();
+        else win.show();
+        rebuildTrayMenu();
+      }
+    });
+    rebuildTrayMenu();
+  } catch (err) {
+    // 托盘创建失败不阻塞主流程
+  }
+}
+
+function createWindow() {
+  const { workArea } = screen.getPrimaryDisplay();
+  const saved = readConfig().bounds;
+  const hasSaved = saved && Number.isFinite(saved.x) && Number.isFinite(saved.y);
+  const initBounds = clampBounds({
+    x: hasSaved ? saved.x : workArea.x + workArea.width - COMPACT.width - 24,
+    y: hasSaved ? saved.y : workArea.y + workArea.height - COMPACT.height - 24,
+    width: COMPACT.width,
+    height: COMPACT.height
+  });
+
+  win = new BrowserWindow({
+    width: initBounds.width,
+    height: initBounds.height,
+    x: initBounds.x,
+    y: initBounds.y,
+    frame: false,
+    transparent: true,
+    hasShadow: false,
+    resizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    skipTaskbar: true,
+    alwaysOnTop: true,
+    backgroundColor: '#00000000',
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: false
+    }
+  });
+
+  win.setAlwaysOnTop(true, 'floating');
+  win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  win.loadFile(path.join(__dirname, 'renderer', 'pet.html'));
+
+  let saveTimer = null;
+  win.on('moved', () => {
+    if (!win || win.isDestroyed()) return;
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => {
+      if (!win || win.isDestroyed()) return;
+      const b = win.getBounds();
+      writeConfig({ bounds: { x: b.x, y: b.y } });
+    }, 400);
+  });
+}
+
+function startSampler() {
+  let saveCounter = 0;
+  let pendingKeys = 0;
+  let pendingMoves = 0;
+
+  let wasTrusted = systemPreferences.isTrustedAccessibilityClient(false);
+
+  sampler = setInterval(() => {
+    if (!win || win.isDestroyed()) return;
+    const trusted = systemPreferences.isTrustedAccessibilityClient(false);
+    if (trusted && !wasTrusted) {
+      startInputHook();
+    }
+    wasTrusted = trusted;
+
+    const now = Date.now();
+    const idleSeconds = powerMonitor.getSystemIdleTime();
+    // 若未授权辅助功能权限，利用系统空闲时间归零降级识别「正在操作」
+    const inferredActive = (!trusted || !hook.active) && idleSeconds === 0;
+    const rawKeys = stats.keys;
+    const rawMoves = stats.moves > 0 ? stats.moves : (inferredActive ? 10 : 0);
+
+    recent.push({ at: now, keys: rawKeys, moves: rawMoves });
+    while (recent.length && now - recent[0].at > 2500) recent.shift();
+    let keys2s = 0;
+    let moves2s = 0;
+    for (const r of recent) {
+      keys2s += r.keys;
+      moves2s += r.moves;
+    }
+
+    pendingKeys += rawKeys;
+    pendingMoves += stats.moves;
+    saveCounter += 1;
+
+    let daily = getDailyStats();
+    if (saveCounter >= 5 || rawKeys > 0) {
+      daily = addDailyActivity(pendingKeys, pendingMoves);
+      pendingKeys = 0;
+      pendingMoves = 0;
+      saveCounter = 0;
+    }
+
+    const snapshot = {
+      idleSeconds,
+      keys: rawKeys,
+      moves: rawMoves,
+      keys2s,
+      moves2s,
+      inferredActive,
+      dailyKeys: daily.keys,
+      dailyMoves: daily.moves,
+      dailyFocusMinutes: daily.focusMinutes,
+      trusted,
+      hookActive: hook.active,
+      hookError: hook.error
+    };
+    stats = { keys: 0, moves: 0 };
+    win.webContents.send('pet:signals', snapshot);
+  }, 1000);
+}
+
+function bindPower() {
+  const notify = (state) => {
+    if (win && !win.isDestroyed()) win.webContents.send('pet:power', state);
+  };
+  powerMonitor.on('suspend', () => notify('sleep'));
+  powerMonitor.on('resume', () => notify('awake'));
+  powerMonitor.on('lock-screen', () => notify('locked'));
+  powerMonitor.on('unlock-screen', () => notify('unlocked'));
+  powerMonitor.on('shutdown', () => notify('shutdown'));
+}
+
+function bindIpc() {
+  ipcMain.handle('pet:config:get', () => readConfig());
+  ipcMain.handle('pet:config:set', (_event, patch) => writeConfig(patch));
+  ipcMain.handle('pet:stats:get', () => getDailyStats());
+  ipcMain.handle('pet:stats:add-focus', (_event, minutes) => {
+    const ds = getDailyStats();
+    ds.focusMinutes += Math.max(0, Number(minutes) || 0);
+    writeConfig({ dailyStats: ds });
+    return ds;
+  });
+
+  ipcMain.handle('pet:resize', (_event, expanded) => {
+    if (!win || win.isDestroyed()) return null;
+    const target = expanded ? EXPANDED : COMPACT;
+    const b = win.getBounds();
+    const bottom = b.y + b.height;
+    const next = clampBounds({
+      x: b.x,
+      y: Math.round(bottom - target.height),
+      width: target.width,
+      height: target.height
+    });
+    win.setBounds(next);
+    return win.getBounds();
+  });
+
+  ipcMain.on('pet:mode-sync', (_event, mode) => {
+    if (typeof mode === 'string') {
+      currentMode = mode;
+      rebuildTrayMenu();
+    }
+  });
+
+  ipcMain.on('pet:open-accessibility', () => {
+    if (process.platform === 'darwin') {
+      systemPreferences.isTrustedAccessibilityClient(true);
+      shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility');
+    }
+  });
+
+  let dragBase = null;
+
+  ipcMain.on('pet:drag:start', () => {
+    if (win && !win.isDestroyed()) dragBase = win.getPosition();
+  });
+
+  ipcMain.on('pet:drag:move', (_event, delta) => {
+    if (!win || win.isDestroyed() || !dragBase) return;
+    const dx = Number(delta && delta.dx) || 0;
+    const dy = Number(delta && delta.dy) || 0;
+    win.setPosition(dragBase[0] + Math.round(dx), dragBase[1] + Math.round(dy));
+  });
+
+  ipcMain.on('pet:drag:end', () => {
+    dragBase = null;
+  });
+
+  ipcMain.on('pet:open-external', (_event, url) => {
+    if (typeof url === 'string' && /^https?:\/\//.test(url)) shell.openExternal(url);
+  });
+
+  ipcMain.on('pet:quit', () => app.quit());
+}
+
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    if (win && !win.isDestroyed()) win.show();
+  });
+
+  app.whenReady().then(() => {
+    if (process.platform === 'darwin' && app.dock) app.dock.hide();
+    bindIpc();
+    createWindow();
+    createTray();
+    bindPower();
+    startInputHook();
+    startSampler();
+  });
+
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+    else if (win && !win.isDestroyed()) win.show();
+  });
+
+  app.on('window-all-closed', () => app.quit());
+
+  app.on('will-quit', () => {
+    if (sampler) clearInterval(sampler);
+  });
+}

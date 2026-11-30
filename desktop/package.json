@@ -1,0 +1,16 @@
+{
+  "name": "copresence-pet",
+  "version": "0.1.0",
+  "private": true,
+  "description": "同频桌宠：把电脑状态同步到好友房间",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron ."
+  },
+  "devDependencies": {
+    "electron": "^33.0.0"
+  },
+  "optionalDependencies": {
+    "uiohook-napi": "^1.5.4"
+  }
+}

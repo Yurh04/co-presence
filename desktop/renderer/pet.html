@@ -1,0 +1,1489 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>同频桌宠</title>
+<style>
+  :root{
+    --cyan:#3fe0ff;
+    --violet:#8b5cf6;
+    --lime:#7fe7c4;
+    --amber:#ffc75c;
+    --pink:#ff6b9d;
+    --ink:#e6eef8;
+    --muted:#8492a6;
+    --line:rgba(255,255,255,.11);
+    --panel-bg:rgba(10,14,22,.96);
+  }
+  *{box-sizing:border-box}
+  html,body{
+    height:100%;margin:0;overflow:hidden;background:transparent;
+    font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB",system-ui,sans-serif;
+    color:var(--ink);
+    -webkit-user-select:none;user-select:none;cursor:default;
+  }
+
+  /* ---------- 舞台区域 ---------- */
+  .stage{
+    height:312px;position:relative;
+    display:flex;flex-direction:column;align-items:center;justify-content:flex-end;
+    padding-bottom:10px;gap:6px;
+  }
+  .grip{
+    position:absolute;top:7px;left:50%;transform:translateX(-50%);
+    width:52px;height:14px;display:flex;align-items:center;justify-content:center;gap:4px;
+    pointer-events:none;opacity:.35;transition:opacity .2s;
+  }
+  .stage:hover .grip{opacity:.75}
+  .grip i{width:4px;height:4px;border-radius:50%;background:#cfd9e6}
+
+  /* ---------- 头顶气泡 ---------- */
+  .bubble{
+    position:absolute;top:16px;left:50%;transform:translateX(-50%) translateY(6px);
+    max-width:228px;padding:6px 11px;border-radius:12px;
+    background:rgba(13,19,31,.94);border:1px solid rgba(63,224,255,.38);
+    box-shadow:0 10px 24px -10px rgba(0,0,0,.85);
+    font-size:11px;line-height:1.4;color:#e6f6ff;text-align:center;
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+    opacity:0;pointer-events:none;z-index:20;
+    transition:opacity .25s ease, transform .25s cubic-bezier(.2,.9,.2,1);
+  }
+  .bubble.on{opacity:1;transform:translateX(-50%) translateY(0)}
+  .bubble.poke{border-color:rgba(255,107,157,.6);color:#ffe4ef}
+  .bubble.focus{border-color:rgba(139,92,246,.55);color:#ede5ff}
+
+  /* ---------- 粒子层（爱心/火花/音符） ---------- */
+  .particles{
+    position:absolute;inset:0;pointer-events:none;overflow:visible;z-index:15;
+  }
+  .ptc{
+    position:absolute;font-size:13px;font-weight:700;
+    animation:ptc-up .95s cubic-bezier(.16,.8,.3,1) forwards;
+    will-change:transform,opacity;
+  }
+  @keyframes ptc-up{
+    0%{opacity:0;transform:translate(-50%,0) scale(.6)}
+    20%{opacity:1;transform:translate(-50%,-10px) scale(1.08)}
+    100%{opacity:0;transform:translate(-50%,-44px) scale(.85)}
+  }
+
+  /* ---------- 萌宠容器 ---------- */
+  .pet-wrap{
+    position:relative;display:flex;align-items:center;justify-content:center;
+    width:180px;height:186px;
+    transform:scale(var(--pet-scale, 1));transform-origin:50% 90%;
+    transition:transform .25s cubic-bezier(.2,.9,.2,1);
+  }
+  .pet{
+    --glow:rgba(63,224,255,.42);
+    position:relative;width:180px;height:186px;cursor:grab;
+    transition:filter .4s ease,opacity .4s ease;
+    animation:pet-float 4.2s ease-in-out infinite;
+  }
+  .pet .art{width:100%;height:100%;display:block;overflow:visible}
+  body.dragging .pet{cursor:grabbing}
+  .pet:active{transform:scale(.96)}
+
+  /* 皮肤可见性控制 */
+  .skin{display:none}
+  .pet[data-pet="mochi"] .skin-mochi{display:block}
+  .pet[data-pet="shiba"] .skin-shiba{display:block}
+  .pet[data-pet="ghost"] .skin-ghost{display:block}
+
+  /* 基础骨骼动画 */
+  .pet .ground{fill:var(--glow);opacity:.48;filter:blur(6px);transition:fill .45s ease}
+  .pet .head-g{transform-box:fill-box;transform-origin:50% 88%}
+  .pet .body-g{transform-box:fill-box;transform-origin:50% 90%}
+  .pet .tail-g{transform-box:fill-box;transform-origin:12% 82%;animation:tail-wag 3.2s ease-in-out infinite}
+  .pet .ear-l{transform-box:fill-box;transform-origin:75% 85%}
+  .pet .ear-r{transform-box:fill-box;transform-origin:25% 85%}
+  .pet .eye-open{transform-box:fill-box;transform-origin:center;animation:blink 5.2s infinite}
+  .pet .eye-happy,.pet .eye-sleep,.pet .eye-star{display:none}
+  .pet .mouth-smile{display:block}
+  .pet .mouth-open,.pet .mouth-cat{display:none}
+  .pet .acc-glasses,.pet .acc-headset,.pet .acc-shades,.pet .acc-coffee,.pet .acc-blanket,.pet .acc-sparks,.pet .acc-notes,.pet .acc-wave{
+    opacity:0;transition:opacity .25s ease;pointer-events:none;
+  }
+  .pet .kb-group{transition:opacity .3s ease, transform .3s ease}
+  .pet .hand-l,.pet .hand-r{transform-box:fill-box;transform-origin:center}
+
+  .pet .zzz{
+    position:absolute;right:16px;top:24px;font-family:ui-monospace,monospace;font-size:12px;font-weight:700;
+    color:#a8dcff;opacity:0;transition:opacity .3s;pointer-events:none;
+    text-shadow:0 0 8px rgba(63,224,255,.5);
+  }
+  .pet .zzz i{display:inline-block;font-style:normal;animation:zzz 2.5s ease-in-out infinite}
+  .pet .zzz i:nth-child(2){animation-delay:.38s;font-size:10px}
+  .pet .zzz i:nth-child(3){animation-delay:.76s;font-size:9px}
+
+  @keyframes pet-float{0%,100%{transform:translateY(0)}50%{transform:translateY(-4px)}}
+  @keyframes blink{0%,92%,100%{transform:scaleY(1)}95%{transform:scaleY(.06)}}
+  @keyframes tail-wag{0%,100%{transform:rotate(-5deg)}50%{transform:rotate(10deg)}}
+  @keyframes breathe{0%,100%{transform:scaleY(1) scaleX(1)}50%{transform:scaleY(1.025) scaleX(.985)}}
+  @keyframes type-bob{0%,100%{transform:translateY(0) rotate(0)}50%{transform:translateY(1.8px) rotate(-1.2deg)}}
+  @keyframes sway-chill{0%,100%{transform:rotate(-2.2deg)}50%{transform:rotate(2.2deg)}}
+  @keyframes nod-sleep{0%,100%{transform:translateY(0) rotate(0)}50%{transform:translateY(3px) rotate(4deg)}}
+  @keyframes zzz{0%,100%{transform:translateY(0);opacity:.3}50%{transform:translateY(-5px);opacity:1}}
+  @keyframes pop-bounce{
+    0%{transform:scale(1)}
+    25%{transform:scale(1.12,.9)}
+    55%{transform:scale(.94,1.1) translateY(-10px)}
+    80%{transform:scale(1.03,.98)}
+    100%{transform:scale(1)}
+  }
+
+  @keyframes hand-tap{0%,100%{transform:translateY(0)}50%{transform:translateY(3.2px) scale(.97)}}
+
+  /* 各状态表现 */
+  .pet[data-state="online"]{--glow:rgba(127,231,196,.48)}
+  .pet[data-state="online"] .body-g{animation:breathe 3.6s ease-in-out infinite}
+
+  .pet[data-state="active"]{--glow:rgba(63,224,255,.78);animation:none}
+  .pet[data-state="active"] .head-g{animation:type-bob .95s ease-in-out infinite}
+  .pet[data-state="active"] .tail-g{animation:tail-wag 1.4s ease-in-out infinite}
+  .pet[data-state="active"] .hand-l{animation:hand-tap .38s ease-in-out infinite}
+  .pet[data-state="active"] .hand-r{animation:hand-tap .38s ease-in-out .19s infinite}
+
+  .pet[data-state="busy"]{--glow:rgba(139,92,246,.88);animation:none}
+  .pet[data-state="busy"] .head-g{animation:type-bob .55s ease-in-out infinite}
+  .pet[data-state="busy"] .tail-g{animation:tail-wag .75s ease-in-out infinite}
+  .pet[data-state="busy"] .hand-l{animation:hand-tap .22s ease-in-out infinite}
+  .pet[data-state="busy"] .hand-r{animation:hand-tap .22s ease-in-out .11s infinite}
+  .pet[data-state="busy"] .eye-open{display:none}
+  .pet[data-state="busy"] .eye-star{display:block}
+  .pet[data-state="busy"] .mouth-smile{display:none}
+  .pet[data-state="busy"] .mouth-open{display:block}
+  .pet[data-state="busy"] .acc-sparks{opacity:1}
+
+  .pet[data-state="focus"]{--glow:rgba(139,92,246,.68)}
+  .pet[data-state="focus"] .body-g{animation:breathe 4.4s ease-in-out infinite}
+  .pet[data-state="focus"] .acc-glasses{opacity:1}
+
+  .pet[data-state="meeting"]{--glow:rgba(255,199,92,.65)}
+  .pet[data-state="meeting"] .head-g{animation:type-bob 2.2s ease-in-out infinite}
+  .pet[data-state="meeting"] .acc-headset,.pet[data-state="meeting"] .acc-wave{opacity:1}
+
+  .pet[data-state="break"]{--glow:rgba(157,255,106,.62);animation:sway-chill 3s ease-in-out infinite}
+  .pet[data-state="break"] .acc-shades,.pet[data-state="break"] .acc-coffee,.pet[data-state="break"] .acc-notes{opacity:1}
+  .pet[data-state="break"] .kb-group{opacity:.15;transform:translateY(4px)}
+
+  .pet[data-state="idle"]{--glow:rgba(139,152,171,.36)}
+  .pet[data-state="idle"] .head-g{animation:nod-sleep 3.4s ease-in-out infinite}
+  .pet[data-state="idle"] .eye-open{display:none}
+  .pet[data-state="idle"] .eye-sleep{display:block}
+  .pet[data-state="idle"] .zzz{opacity:.65}
+
+  .pet[data-state="away"]{--glow:rgba(70,83,106,.22);filter:saturate(.55) brightness(.8);opacity:.82;animation:none}
+  .pet[data-state="away"] .eye-open{display:none}
+  .pet[data-state="away"] .eye-sleep{display:block}
+  .pet[data-state="away"] .acc-blanket{opacity:1}
+  .pet[data-state="away"] .kb-group{opacity:0}
+  .pet[data-state="away"] .zzz{opacity:.95}
+
+  /* 摸摸头 & 被轻推临时动画 */
+  .pet.happy .eye-open,.pet.happy .eye-star,.pet.happy .eye-sleep{display:none !important}
+  .pet.happy .eye-happy{display:block !important}
+  .pet.happy .mouth-smile{display:none !important}
+  .pet.happy .mouth-cat{display:block !important}
+  .pet.happy{animation:pop-bounce .55s ease !important}
+  .pet.poked{animation:pop-bounce .52s ease !important}
+
+  /* ---------- 悬停快捷操作栏 ---------- */
+  .quick-bar{
+    display:flex;align-items:center;gap:5px;padding:4px 6px;border-radius:999px;
+    background:rgba(11,16,26,.9);border:1px solid rgba(255,255,255,.14);
+    backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);
+    opacity:0;transform:translateY(4px);pointer-events:none;
+    transition:opacity .18s ease, transform .18s ease;
+    position:absolute;bottom:42px;z-index:18;
+  }
+  .stage:hover .quick-bar, .quick-bar.pin{opacity:1;transform:translateY(0);pointer-events:auto}
+  body.expanded .quick-bar{display:none}
+  .qbtn{
+    border:0;background:rgba(255,255,255,.06);color:#d7e5f8;
+    border-radius:999px;padding:3px 8px;font-size:10.5px;font-family:inherit;cursor:pointer;
+    transition:background .15s,color .15s,transform .12s;white-space:nowrap;
+  }
+  .qbtn:hover{background:rgba(63,224,255,.22);color:#fff}
+  .qbtn:active{transform:scale(.94)}
+  .qbtn.on{background:rgba(139,92,246,.35);color:#f3ebff}
+
+  /* ---------- 状态胶囊 ---------- */
+  .caption{
+    display:flex;align-items:center;gap:6px;padding:5px 12px;border-radius:999px;
+    background:rgba(9,14,23,.86);border:1px solid rgba(255,255,255,.13);
+    font-size:11.5px;white-space:nowrap;cursor:pointer;
+    backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);
+    transition:border-color .25s, transform .15s;
+    max-width:240px;
+  }
+  .caption:hover{border-color:rgba(63,224,255,.4)}
+  .caption .dot{
+    width:6px;height:6px;border-radius:50%;flex:none;
+    background:var(--sc,#7fe7c4);box-shadow:0 0 8px var(--sc,#7fe7c4);
+  }
+  .caption .idle{font-family:ui-monospace,monospace;font-size:10px;color:var(--muted)}
+  .caption .ftimer{
+    font-family:ui-monospace,monospace;font-size:10px;color:#dfd2ff;
+    background:rgba(139,92,246,.28);padding:1px 6px;border-radius:999px;display:none;
+  }
+  .caption .ftimer.on{display:inline-block}
+
+  /* ---------- 展开面板 ---------- */
+  .panel{
+    display:none;flex:1;min-height:0;flex-direction:column;gap:8px;
+    margin:0 8px 8px;padding:11px;border-radius:15px;
+    background:var(--panel-bg);border:1px solid var(--line);
+    box-shadow:0 24px 50px -26px rgba(0,0,0,.98);
+    height:292px;
+  }
+  body.expanded .panel{display:flex}
+
+  .p-head{display:flex;align-items:center;gap:6px}
+  .tabs{display:flex;gap:4px;background:rgba(255,255,255,.04);padding:3px;border-radius:9px}
+  .tab{
+    border:0;background:transparent;color:var(--muted);border-radius:7px;
+    padding:4px 9px;font-size:11px;font-family:inherit;cursor:pointer;transition:all .15s;
+  }
+  .tab.on{background:rgba(63,224,255,.18);color:#e6f8ff}
+  .p-head .grow{flex:1}
+  .mini{
+    border:1px solid var(--line);background:rgba(255,255,255,.04);color:var(--muted);
+    border-radius:7px;padding:4px 8px;font-size:10.5px;font-family:inherit;cursor:pointer;
+    transition:color .15s,border-color .15s;
+  }
+  .mini:hover{color:var(--ink);border-color:rgba(255,255,255,.25)}
+
+  .tab-pane{display:none;flex-direction:column;gap:8px;flex:1;min-height:0}
+  .tab-pane.on{display:flex}
+
+  /* 状态模式芯片 */
+  .modes{display:flex;gap:5px}
+  .chip{
+    flex:1;padding:5px 0;border-radius:8px;border:1px solid var(--line);
+    background:rgba(255,255,255,.03);color:var(--muted);
+    font-size:11px;font-family:inherit;cursor:pointer;text-align:center;transition:all .15s;
+  }
+  .chip:hover{color:var(--ink);border-color:rgba(255,255,255,.2)}
+  .chip.on{
+    color:#e6f8ff;border-color:rgba(63,224,255,.45);
+    background:linear-gradient(180deg,rgba(63,224,255,.18),rgba(139,92,246,.14));
+  }
+
+  .note-row{display:flex;gap:6px}
+  .note-row input,.field input{
+    flex:1;min-width:0;background:rgba(255,255,255,.05);border:1px solid var(--line);
+    border-radius:8px;padding:5px 8px;color:var(--ink);font-family:inherit;font-size:11.5px;outline:none;
+    transition:border-color .18s;
+  }
+  .note-row input:focus,.field input:focus{border-color:rgba(63,224,255,.55)}
+
+  /* 专注条 */
+  .focus-box{
+    display:flex;align-items:center;justify-content:space-between;gap:8px;
+    padding:6px 9px;border-radius:9px;
+    background:rgba(139,92,246,.11);border:1px solid rgba(139,92,246,.28);
+    font-size:11px;color:#e6dcff;
+  }
+  .focus-box .mono{font-family:ui-monospace,monospace;font-size:12px}
+
+  /* 好友列表 */
+  .friends{display:flex;flex-direction:column;gap:5px;overflow-y:auto;min-height:0;flex:1;padding-right:2px}
+  .friends::-webkit-scrollbar{width:4px}
+  .friends::-webkit-scrollbar-thumb{background:rgba(255,255,255,.12);border-radius:4px}
+  .friend{
+    display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:10px;
+    background:rgba(255,255,255,.035);border:1px solid rgba(255,255,255,.06);
+  }
+  .friend.off{opacity:.48}
+  .f-avatar{
+    width:24px;height:24px;border-radius:8px;display:grid;place-items:center;
+    background:rgba(255,255,255,.06);font-size:13px;flex:none;
+  }
+  .f-info{flex:1;min-width:0}
+  .fname{font-size:11.5px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .fsub{font-size:10px;color:var(--muted);display:flex;align-items:center;gap:5px;margin-top:1px}
+  .fdot{width:5px;height:5px;border-radius:50%;background:var(--sc,#7fe7c4);flex:none}
+  .fnote{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .fpoke{
+    border:1px solid var(--line);background:rgba(255,255,255,.04);color:#cfe4ff;
+    border-radius:7px;padding:3px 7px;font-size:10px;font-family:inherit;cursor:pointer;flex:none;
+  }
+  .fpoke:hover{border-color:rgba(63,224,255,.45);background:rgba(63,224,255,.15)}
+  .fempty{font-size:11px;color:var(--muted);padding:12px 4px;text-align:center}
+
+  /* 统计 & 皮肤 Tab */
+  .stats-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+  .stat-card{
+    padding:8px 6px;border-radius:10px;background:rgba(255,255,255,.035);
+    border:1px solid rgba(255,255,255,.07);text-align:center;
+  }
+  .stat-card em{display:block;font-style:normal;font-size:9.5px;color:var(--muted);margin-bottom:3px}
+  .stat-card strong{font-family:ui-monospace,monospace;font-size:14px;color:#dff3ff}
+
+  .sec-lbl{font-size:10px;color:var(--muted);letter-spacing:.08em;margin-top:2px}
+  .skins{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+  .skin-btn{
+    display:flex;flex-direction:column;align-items:center;gap:3px;padding:7px 4px;
+    border-radius:10px;border:1px solid var(--line);background:rgba(255,255,255,.03);
+    color:var(--muted);font-size:10.5px;font-family:inherit;cursor:pointer;transition:all .15s;
+  }
+  .skin-btn:hover{border-color:rgba(255,255,255,.22);color:var(--ink)}
+  .skin-btn.on{border-color:rgba(63,224,255,.55);background:rgba(63,224,255,.14);color:#eafaff}
+  .skin-btn span{font-size:16px}
+
+  .row-opt{display:flex;align-items:center;justify-content:space-between;font-size:11px;color:var(--muted)}
+  .seg{display:flex;gap:4px}
+  .seg button{
+    border:1px solid var(--line);background:rgba(255,255,255,.03);color:var(--muted);
+    border-radius:6px;padding:3px 8px;font-size:10px;font-family:inherit;cursor:pointer;
+  }
+  .seg button.on{border-color:rgba(63,224,255,.45);background:rgba(63,224,255,.16);color:#eafaff}
+
+  /* 连接设置 Tab */
+  .field{display:flex;align-items:center;gap:8px}
+  .field label{width:46px;flex:none;font-size:10.5px;color:var(--muted)}
+  .connect{
+    width:100%;padding:7px;border-radius:9px;cursor:pointer;font-family:inherit;font-size:12px;
+    border:1px solid rgba(63,224,255,.42);
+    background:linear-gradient(180deg,rgba(63,224,255,.22),rgba(139,92,246,.2));
+    color:#eafaff;
+  }
+  .hint{
+    display:none;font-size:10px;line-height:1.5;color:#ffcf7a;
+    background:rgba(255,199,92,.08);border:1px solid rgba(255,199,92,.28);
+    border-radius:8px;padding:6px 8px;
+  }
+  .hint.on{display:block}
+  .hint button{
+    margin-left:4px;border:0;background:none;color:#ffd98f;text-decoration:underline;
+    font-family:inherit;font-size:10px;cursor:pointer;padding:0;
+  }
+
+  .p-foot{
+    display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:auto;
+    font-family:ui-monospace,monospace;font-size:10px;color:var(--muted);
+    border-top:1px solid rgba(255,255,255,.07);padding-top:6px;
+  }
+  .p-foot .ok{color:#7fe7c4}
+  .p-foot .bad{color:#ff8fa8}
+</style>
+</head>
+<body>
+
+<div class="stage">
+  <div class="grip"><i></i><i></i><i></i></div>
+  <div class="bubble" id="bubble"></div>
+  <div class="particles" id="particles"></div>
+
+  <div class="pet-wrap" id="petWrap">
+    <div class="pet" id="pet" data-pet="mochi" data-state="online" title="拖拽移动 · 双击摸摸头 · 单击展开">
+      <svg class="art" viewBox="0 0 180 186" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <!-- 星露团子渐变 -->
+          <radialGradient id="mHead" cx="38%" cy="28%" r="75%">
+            <stop offset="0" stop-color="#ffffff"/>
+            <stop offset="55%" stop-color="#eef7ff"/>
+            <stop offset="100%" stop-color="#cfe4ff"/>
+          </radialGradient>
+          <linearGradient id="mBody" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#f7fbff"/>
+            <stop offset="100%" stop-color="#d4e6ff"/>
+          </linearGradient>
+          <linearGradient id="mEarIn" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#ffb6d2"/>
+            <stop offset="100%" stop-color="#ff8fb8"/>
+          </linearGradient>
+          <radialGradient id="mEye" cx="40%" cy="35%" r="65%">
+            <stop offset="0" stop-color="#3a4c7a"/>
+            <stop offset="100%" stop-color="#131a2e"/>
+          </radialGradient>
+
+          <!-- 霓虹柴犬渐变 -->
+          <radialGradient id="sHead" cx="40%" cy="30%" r="75%">
+            <stop offset="0" stop-color="#ffd08a"/>
+            <stop offset="65%" stop-color="#ff9f50"/>
+            <stop offset="100%" stop-color="#e57835"/>
+          </radialGradient>
+          <linearGradient id="sBody" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#ffaa5c"/>
+            <stop offset="100%" stop-color="#e57935"/>
+          </linearGradient>
+
+          <!-- 云朵幽灵渐变 -->
+          <radialGradient id="gBody" cx="36%" cy="24%" r="78%">
+            <stop offset="0" stop-color="#e6fbff" stop-opacity=".98"/>
+            <stop offset="55%" stop-color="#8de6ff" stop-opacity=".92"/>
+            <stop offset="100%" stop-color="#8b6eff" stop-opacity=".9"/>
+          </radialGradient>
+
+          <!-- 键盘与配件 -->
+          <linearGradient id="kbGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#223556"/>
+            <stop offset="100%" stop-color="#0d1728"/>
+          </linearGradient>
+          <linearGradient id="blanketGrad" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stop-color="#6c63ff"/>
+            <stop offset="100%" stop-color="#3a468c"/>
+          </linearGradient>
+        </defs>
+
+        <!-- 底部光影 -->
+        <ellipse class="ground" cx="90" cy="172" rx="52" ry="8"/>
+
+        <!-- ================= 皮肤 1：星露团子 (Mochi) ================= -->
+        <g class="skin skin-mochi">
+          <!-- 尾巴 -->
+          <g class="tail-g">
+            <path d="M 118 134 C 145 135 154 114 145 102 C 138 94 129 102 132 110 C 135 117 129 124 118 124" fill="none" stroke="#dcebff" stroke-width="10" stroke-linecap="round"/>
+            <path d="M 145 102 C 141 96 135 98 134 103" fill="none" stroke="#8ec8ff" stroke-width="4" stroke-linecap="round"/>
+          </g>
+          <!-- 身体 -->
+          <g class="body-g">
+            <path d="M 90 95 C 115 95 125 114 123 135 C 121 150 107 156 90 156 C 73 156 59 150 57 135 C 55 114 65 95 90 95 Z" fill="url(#mBody)" stroke="#bdd6f7" stroke-width="1.4"/>
+            <ellipse cx="90" cy="133" rx="18" ry="15" fill="#ffffff" opacity=".75"/>
+            <!-- 蓝色小领结 -->
+            <path d="M 81 107 L 90 112 L 81 117 Z" fill="#5ce1ff"/>
+            <path d="M 99 107 L 90 112 L 99 117 Z" fill="#8b5cf6"/>
+            <circle cx="90" cy="112" r="3" fill="#ffffff"/>
+          </g>
+          <!-- 头部 -->
+          <g class="head-g">
+            <!-- 猫耳 -->
+            <g class="ear-l">
+              <path d="M 55 58 L 47 26 Q 46 19 54 22 L 77 38 Z" fill="#eaf4ff" stroke="#bdd6f7" stroke-width="1.4" stroke-linejoin="round"/>
+              <path d="M 56 50 L 52 30 L 69 39 Z" fill="url(#mEarIn)"/>
+            </g>
+            <g class="ear-r">
+              <path d="M 125 58 L 133 26 Q 134 19 126 22 L 103 38 Z" fill="#eaf4ff" stroke="#bdd6f7" stroke-width="1.4" stroke-linejoin="round"/>
+              <path d="M 124 50 L 128 30 L 111 39 Z" fill="url(#mEarIn)"/>
+            </g>
+            <!-- 圆润脸颊 -->
+            <path d="M 90 34 C 119 34 136 52 136 74 C 136 96 119 109 90 109 C 61 109 44 96 44 74 C 44 52 61 34 90 34 Z" fill="url(#mHead)" stroke="#bdd6f7" stroke-width="1.4"/>
+            <!-- 额头小呆毛 -->
+            <path d="M 87 35 Q 91 25 96 34" fill="none" stroke="#bdd6f7" stroke-width="2.2" stroke-linecap="round"/>
+            <!-- 腮红 -->
+            <ellipse cx="58" cy="84" rx="8.5" ry="4.5" fill="#ff8fb8" opacity=".48"/>
+            <ellipse cx="122" cy="84" rx="8.5" ry="4.5" fill="#ff8fb8" opacity=".48"/>
+            <!-- 眼睛：正常 -->
+            <g class="eye-open">
+              <ellipse cx="71" cy="72" rx="7.2" ry="8.5" fill="url(#mEye)"/>
+              <circle cx="73.5" cy="68.5" r="2.6" fill="#ffffff"/>
+              <circle cx="68.5" cy="75.5" r="1.3" fill="#8ceeff" opacity=".85"/>
+              <ellipse cx="109" cy="72" rx="7.2" ry="8.5" fill="url(#mEye)"/>
+              <circle cx="111.5" cy="68.5" r="2.6" fill="#ffffff"/>
+              <circle cx="106.5" cy="75.5" r="1.3" fill="#8ceeff" opacity=".85"/>
+            </g>
+            <!-- 眼睛：星星眼（疯狂输出） -->
+            <g class="eye-star">
+              <path d="M 71 63 L 73.4 69.2 L 80 69.5 L 74.8 73.5 L 76.6 80 L 71 76.2 L 65.4 80 L 67.2 73.5 L 62 69.5 L 68.6 69.2 Z" fill="#3fe0ff"/>
+              <path d="M 109 63 L 111.4 69.2 L 118 69.5 L 112.8 73.5 L 114.6 80 L 109 76.2 L 103.4 80 L 105.2 73.5 L 100 69.5 L 106.6 69.2 Z" fill="#8b5cf6"/>
+            </g>
+            <!-- 眼睛：开心笑眼 -->
+            <g class="eye-happy">
+              <path d="M 63 73 Q 71 64 79 73" fill="none" stroke="#1e293b" stroke-width="2.8" stroke-linecap="round"/>
+              <path d="M 101 73 Q 109 64 117 73" fill="none" stroke="#1e293b" stroke-width="2.8" stroke-linecap="round"/>
+            </g>
+            <!-- 眼睛：睡眠闭眼 -->
+            <g class="eye-sleep">
+              <path d="M 63 73 Q 71 78 79 73" fill="none" stroke="#475569" stroke-width="2.4" stroke-linecap="round"/>
+              <path d="M 101 73 Q 109 78 117 73" fill="none" stroke="#475569" stroke-width="2.4" stroke-linecap="round"/>
+            </g>
+            <!-- 鼻子与嘴巴 -->
+            <polygon points="88,80 92,80 90,82.5" fill="#ff8fb8"/>
+            <path class="mouth-smile" d="M 83 84 Q 86.5 88 90 84 Q 93.5 88 97 84" fill="none" stroke="#334155" stroke-width="2" stroke-linecap="round"/>
+            <ellipse class="mouth-open" cx="90" cy="87" rx="4.2" ry="5" fill="#ff739e"/>
+            <path class="mouth-cat" d="M 82 84 Q 90 92 98 84" fill="#ff8fb8" stroke="#334155" stroke-width="1.8" stroke-linecap="round"/>
+          </g>
+        </g>
+
+        <!-- ================= 皮肤 2：霓虹柴犬 (Shiba) ================= -->
+        <g class="skin skin-shiba">
+          <!-- 卷尾 -->
+          <g class="tail-g">
+            <path d="M 118 134 C 142 132 148 110 136 102 C 127 97 122 108 128 113" fill="none" stroke="#ff9f50" stroke-width="10" stroke-linecap="round"/>
+            <circle cx="131" cy="108" r="4" fill="#fff3e0"/>
+          </g>
+          <!-- 身体 -->
+          <g class="body-g">
+            <path d="M 90 95 C 115 95 125 114 123 135 C 121 150 107 156 90 156 C 73 156 59 150 57 135 C 55 114 65 95 90 95 Z" fill="url(#sBody)" stroke="#d96b27" stroke-width="1.4"/>
+            <ellipse cx="90" cy="134" rx="20" ry="16" fill="#fff5e6"/>
+            <path d="M 67 107 Q 90 116 113 107" fill="none" stroke="#3fe0ff" stroke-width="4" stroke-linecap="round"/>
+            <circle cx="90" cy="113" r="3.5" fill="#ffc75c"/>
+          </g>
+          <!-- 头部 -->
+          <g class="head-g">
+            <g class="ear-l">
+              <path d="M 53 56 L 45 25 Q 45 18 53 22 L 74 37 Z" fill="#ff9f50" stroke="#d96b27" stroke-width="1.4" stroke-linejoin="round"/>
+              <path d="M 55 49 L 51 29 L 67 38 Z" fill="#ffe0c2"/>
+            </g>
+            <g class="ear-r">
+              <path d="M 127 56 L 135 25 Q 135 18 127 22 L 106 37 Z" fill="#ff9f50" stroke="#d96b27" stroke-width="1.4" stroke-linejoin="round"/>
+              <path d="M 125 49 L 129 29 L 113 38 Z" fill="#ffe0c2"/>
+            </g>
+            <path d="M 90 34 C 119 34 137 52 137 74 C 137 96 119 109 90 109 C 61 109 43 96 43 74 C 43 52 61 34 90 34 Z" fill="url(#sHead)" stroke="#d96b27" stroke-width="1.4"/>
+            <!-- 柴犬白脸颊 -->
+            <path d="M 45 78 C 56 71 72 78 90 77 C 108 78 124 71 135 78 C 134 97 118 109 90 109 C 62 109 46 97 45 78 Z" fill="#fff6eb"/>
+            <!-- 白豆眉 -->
+            <ellipse cx="72" cy="59" rx="4.6" ry="3" fill="#fff5e6"/>
+            <ellipse cx="108" cy="59" rx="4.6" ry="3" fill="#fff5e6"/>
+            <!-- 腮红 -->
+            <ellipse cx="56" cy="84" rx="7.5" ry="4" fill="#ff7d7d" opacity=".45"/>
+            <ellipse cx="124" cy="84" rx="7.5" ry="4" fill="#ff7d7d" opacity=".45"/>
+            <!-- 眼睛 -->
+            <g class="eye-open">
+              <circle cx="71" cy="72" r="6.4" fill="#1c1917"/>
+              <circle cx="73.2" cy="69.6" r="2.2" fill="#ffffff"/>
+              <circle cx="109" cy="72" r="6.4" fill="#1c1917"/>
+              <circle cx="111.2" cy="69.6" r="2.2" fill="#ffffff"/>
+            </g>
+            <g class="eye-star">
+              <path d="M 71 64 L 73 69.5 L 79 69.8 L 74.2 73.4 L 75.8 79 L 71 75.6 L 66.2 79 L 67.8 73.4 L 63 69.8 L 69 69.5 Z" fill="#3fe0ff"/>
+              <path d="M 109 64 L 111 69.5 L 117 69.8 L 112.2 73.4 L 113.8 79 L 109 75.6 L 104.2 79 L 105.8 73.4 L 101 69.8 L 107 69.5 Z" fill="#8b5cf6"/>
+            </g>
+            <g class="eye-happy">
+              <path d="M 64 73 Q 71 65 78 73" fill="none" stroke="#292524" stroke-width="2.8" stroke-linecap="round"/>
+              <path d="M 102 73 Q 109 65 116 73" fill="none" stroke="#292524" stroke-width="2.8" stroke-linecap="round"/>
+            </g>
+            <g class="eye-sleep">
+              <path d="M 64 73 Q 71 78 78 73" fill="none" stroke="#57534e" stroke-width="2.4" stroke-linecap="round"/>
+              <path d="M 102 73 Q 109 78 116 73" fill="none" stroke="#57534e" stroke-width="2.4" stroke-linecap="round"/>
+            </g>
+            <!-- 黑鼻头 & 嘴 -->
+            <ellipse cx="90" cy="79" rx="4.2" ry="3" fill="#1c1917"/>
+            <path class="mouth-smile" d="M 83 84 Q 86.5 88 90 84 Q 93.5 88 97 84" fill="none" stroke="#292524" stroke-width="2" stroke-linecap="round"/>
+            <ellipse class="mouth-open" cx="90" cy="88" rx="4" ry="4.8" fill="#ff6b8b"/>
+            <path class="mouth-cat" d="M 83 85 Q 90 93 97 85" fill="#ff7d9d" stroke="#292524" stroke-width="1.8" stroke-linecap="round"/>
+          </g>
+        </g>
+
+        <!-- ================= 皮肤 3：云朵幽灵 (Ghost) ================= -->
+        <g class="skin skin-ghost">
+          <g class="body-g">
+            <!-- 头顶小星环 -->
+            <ellipse cx="90" cy="24" rx="18" ry="4.5" fill="none" stroke="#8ceeff" stroke-width="2" opacity=".85"/>
+            <path d="M 90 34 C 122 34 136 58 134 102 C 133 128 130 148 122 154 C 115 159 109 148 102 153 C 96 157 93 148 90 148 C 87 148 84 157 78 153 C 71 148 65 159 58 154 C 50 148 47 128 46 102 C 44 58 58 34 90 34 Z" fill="url(#gBody)" stroke="rgba(255,255,255,.65)" stroke-width="1.4"/>
+          </g>
+          <g class="head-g">
+            <ellipse cx="62" cy="84" rx="7.5" ry="4" fill="#ff8ec6" opacity=".5"/>
+            <ellipse cx="118" cy="84" rx="7.5" ry="4" fill="#ff8ec6" opacity=".5"/>
+            <g class="eye-open">
+              <ellipse cx="73" cy="72" rx="6.5" ry="8" fill="#0f172a"/>
+              <circle cx="75" cy="69" r="2.4" fill="#ffffff"/>
+              <ellipse cx="107" cy="72" rx="6.5" ry="8" fill="#0f172a"/>
+              <circle cx="109" cy="69" r="2.4" fill="#ffffff"/>
+            </g>
+            <g class="eye-star">
+              <path d="M 73 63 L 75 69 L 81 69.4 L 76.2 73 L 77.8 79 L 73 75.5 L 68.2 79 L 69.8 73 L 65 69.4 L 71 69 Z" fill="#ffffff"/>
+              <path d="M 107 63 L 109 69 L 115 69.4 L 110.2 73 L 111.8 79 L 107 75.5 L 102.2 79 L 103.8 73 L 99 69.4 L 105 69 Z" fill="#ffffff"/>
+            </g>
+            <g class="eye-happy">
+              <path d="M 65 73 Q 73 64 81 73" fill="none" stroke="#0f172a" stroke-width="2.8" stroke-linecap="round"/>
+              <path d="M 99 73 Q 107 64 115 73" fill="none" stroke="#0f172a" stroke-width="2.8" stroke-linecap="round"/>
+            </g>
+            <g class="eye-sleep">
+              <path d="M 65 73 Q 73 78 81 73" fill="none" stroke="#1e293b" stroke-width="2.4" stroke-linecap="round"/>
+              <path d="M 99 73 Q 107 78 115 73" fill="none" stroke="#1e293b" stroke-width="2.4" stroke-linecap="round"/>
+            </g>
+            <path class="mouth-smile" d="M 85 83 Q 90 88 95 83" fill="none" stroke="#0f172a" stroke-width="2.2" stroke-linecap="round"/>
+            <ellipse class="mouth-open" cx="90" cy="86" rx="4.2" ry="5" fill="#0f172a"/>
+            <path class="mouth-cat" d="M 84 84 Q 90 91 96 84" fill="#ff8ec6" stroke="#0f172a" stroke-width="1.8" stroke-linecap="round"/>
+          </g>
+        </g>
+
+        <!-- ================= 状态专属饰品（跨皮肤通用定位） ================= -->
+        <!-- 1. 专注眼镜 -->
+        <g class="acc-glasses">
+          <rect x="57" y="63" width="27" height="18" rx="6" fill="rgba(63,224,255,.12)" stroke="#3fe0ff" stroke-width="2"/>
+          <rect x="96" y="63" width="27" height="18" rx="6" fill="rgba(63,224,255,.12)" stroke="#3fe0ff" stroke-width="2"/>
+          <line x1="84" y1="71" x2="96" y2="71" stroke="#3fe0ff" stroke-width="2"/>
+        </g>
+        <!-- 2. 摸鱼酷墨镜 -->
+        <g class="acc-shades">
+          <path d="M 56 64 H 85 V 75 Q 85 82 70.5 82 Q 56 82 56 75 Z" fill="#0f172a" stroke="#9dff6a" stroke-width="1.6"/>
+          <path d="M 95 64 H 124 V 75 Q 124 82 109.5 82 Q 95 82 95 75 Z" fill="#0f172a" stroke="#9dff6a" stroke-width="1.6"/>
+          <line x1="85" y1="68" x2="95" y2="68" stroke="#9dff6a" stroke-width="2"/>
+          <line x1="61" y1="68" x2="68" y2="76" stroke="#ffffff" stroke-width="1.6" opacity=".45"/>
+          <line x1="100" y1="68" x2="107" y2="76" stroke="#ffffff" stroke-width="1.6" opacity=".45"/>
+        </g>
+        <!-- 3. 开会耳麦 + 声波 -->
+        <g class="acc-headset">
+          <path d="M 42 74 C 42 36 138 36 138 74" fill="none" stroke="#ffc75c" stroke-width="3.5" stroke-linecap="round"/>
+          <rect x="37" y="64" width="10" height="22" rx="5" fill="#1e293b" stroke="#ffc75c" stroke-width="1.8"/>
+          <rect x="133" y="64" width="10" height="22" rx="5" fill="#1e293b" stroke="#ffc75c" stroke-width="1.8"/>
+          <path d="M 42 84 Q 54 96 74 91" fill="none" stroke="#cbd5e1" stroke-width="2.2" stroke-linecap="round"/>
+          <circle cx="75" cy="91" r="3" fill="#ffc75c"/>
+        </g>
+        <g class="acc-wave">
+          <path d="M 145 45 Q 152 52 145 59" fill="none" stroke="#ffc75c" stroke-width="2" stroke-linecap="round"/>
+          <path d="M 151 40 Q 160 52 151 64" fill="none" stroke="#ffc75c" stroke-width="2" stroke-linecap="round" opacity=".65"/>
+        </g>
+        <!-- 4. 摸鱼热咖啡 -->
+        <g class="acc-coffee">
+          <rect x="128" y="128" width="22" height="22" rx="4" fill="#fff7ed" stroke="#fdba74" stroke-width="1.5"/>
+          <path d="M 150 133 C 157 133 157 144 150 144" fill="none" stroke="#fdba74" stroke-width="2.4" stroke-linecap="round"/>
+          <path d="M 134 122 Q 132 116 136 112" fill="none" stroke="#cbd5e1" stroke-width="1.6" stroke-linecap="round" opacity=".8"/>
+          <path d="M 142 122 Q 140 116 144 112" fill="none" stroke="#cbd5e1" stroke-width="1.6" stroke-linecap="round" opacity=".8"/>
+        </g>
+        <!-- 5. 摸鱼音符 -->
+        <g class="acc-notes">
+          <text x="24" y="54" fill="#9dff6a" font-size="14" font-weight="700">♪</text>
+          <text x="148" y="88" fill="#3fe0ff" font-size="12" font-weight="700">♫</text>
+        </g>
+        <!-- 6. 疯狂输出火花 -->
+        <g class="acc-sparks">
+          <path d="M 24 72 L 32 68 L 28 77 Z" fill="#3fe0ff"/>
+          <path d="M 156 72 L 148 68 L 152 77 Z" fill="#8b5cf6"/>
+          <circle cx="30" cy="54" r="2.5" fill="#ffc75c"/>
+          <circle cx="150" cy="54" r="2.5" fill="#3fe0ff"/>
+        </g>
+        <!-- 7. 离开小被子 -->
+        <g class="acc-blanket">
+          <path d="M 46 116 Q 90 105 134 116 L 138 156 Q 90 164 42 156 Z" fill="url(#blanketGrad)" opacity=".92" stroke="#93c5fd" stroke-width="1.5"/>
+          <circle cx="72" cy="134" r="2.2" fill="#fde047" opacity=".8"/>
+          <circle cx="108" cy="142" r="1.8" fill="#fde047" opacity=".8"/>
+          <circle cx="92" cy="126" r="1.5" fill="#ffffff" opacity=".7"/>
+        </g>
+
+        <!-- ================= 机械键盘与小爪子 ================= -->
+        <g class="kb-group">
+          <rect x="38" y="148" width="104" height="22" rx="6" fill="url(#kbGrad)" stroke="rgba(120,210,255,.38)" stroke-width="1.2"/>
+          <!-- 两排发光键帽 -->
+          <g>
+            <rect class="key" x="44" y="152" width="11" height="6" rx="1.6" fill="#2e4a75"/>
+            <rect class="key" x="57" y="152" width="11" height="6" rx="1.6" fill="#2e4a75"/>
+            <rect class="key" x="70" y="152" width="11" height="6" rx="1.6" fill="#2e4a75"/>
+            <rect class="key" x="83" y="152" width="11" height="6" rx="1.6" fill="#2e4a75"/>
+            <rect class="key" x="96" y="152" width="11" height="6" rx="1.6" fill="#2e4a75"/>
+            <rect class="key" x="109" y="152" width="11" height="6" rx="1.6" fill="#2e4a75"/>
+            <rect class="key" x="122" y="152" width="14" height="6" rx="1.6" fill="#2e4a75"/>
+
+            <rect class="key" x="44" y="160" width="14" height="6" rx="1.6" fill="#2e4a75"/>
+            <rect class="key" x="60" y="160" width="11" height="6" rx="1.6" fill="#2e4a75"/>
+            <rect class="key" x="73" y="160" width="32" height="6" rx="1.6" fill="#355584"/>
+            <rect class="key" x="107" y="160" width="11" height="6" rx="1.6" fill="#2e4a75"/>
+            <rect class="key" x="120" y="160" width="16" height="6" rx="1.6" fill="#2e4a75"/>
+          </g>
+          <!-- 左小爪 -->
+          <g class="hand-l">
+            <ellipse cx="64" cy="147" rx="10" ry="7.5" fill="#ffffff" stroke="#bdd6f7" stroke-width="1.2"/>
+            <circle cx="64" cy="148.5" r="3" fill="#ff9ec2" opacity=".75"/>
+          </g>
+          <!-- 右小爪 -->
+          <g class="hand-r">
+            <ellipse cx="116" cy="147" rx="10" ry="7.5" fill="#ffffff" stroke="#bdd6f7" stroke-width="1.2"/>
+            <circle cx="116" cy="148.5" r="3" fill="#ff9ec2" opacity=".75"/>
+          </g>
+        </g>
+      </svg>
+      <div class="zzz"><i>Z</i><i>z</i><i>z</i></div>
+    </div>
+  </div>
+
+  <!-- 悬停快捷栏 -->
+  <div class="quick-bar" id="quickBar">
+    <button class="qbtn" id="qPet" title="摸摸头">摸头</button>
+    <button class="qbtn" id="qMode" title="切换状态">状态</button>
+    <button class="qbtn" id="qFocus" title="发起 25 分钟专注">专注</button>
+    <button class="qbtn" id="qExpand" title="展开/收起面板">面板</button>
+  </div>
+
+  <div class="caption" id="caption" title="点击展开面板">
+    <i class="dot"></i>
+    <span id="capText">未连接</span>
+    <span class="idle" id="capIdle"></span>
+    <span class="ftimer" id="capFocus">25:00</span>
+  </div>
+</div>
+
+<!-- ================= 展开控制面板 ================= -->
+<div class="panel">
+  <div class="p-head">
+    <div class="tabs" id="tabs">
+      <button class="tab on" data-tab="room">同频</button>
+      <button class="tab" data-tab="pet">陪伴</button>
+      <button class="tab" data-tab="conn">设置</button>
+    </div>
+    <span class="grow"></span>
+    <button class="mini" id="openBoard">看板</button>
+    <button class="mini" id="collapse">收起</button>
+  </div>
+
+  <!-- Tab 1: 同频（状态 + 签名 + 专注 + 好友） -->
+  <div class="tab-pane on" id="pane-room">
+    <div class="modes" id="modes">
+      <button class="chip on" data-mode="auto">自动</button>
+      <button class="chip" data-mode="focus">专注</button>
+      <button class="chip" data-mode="meeting">开会</button>
+      <button class="chip" data-mode="break">摸鱼</button>
+    </div>
+
+    <div class="note-row">
+      <input id="noteInput" maxlength="24" placeholder="写句此刻状态（如：写代码中 ☕）" spellcheck="false">
+      <button class="mini" id="noteSave">更新</button>
+    </div>
+
+    <div class="focus-box">
+      <span id="focusLabel">一起专注 25 分钟</span>
+      <span class="mono" id="focusTime"></span>
+      <button class="mini" id="focusBtn">开始</button>
+    </div>
+
+    <div class="friends" id="friends"></div>
+  </div>
+
+  <!-- Tab 2: 陪伴（今日统计 + 萌宠换肤 + 偏好） -->
+  <div class="tab-pane" id="pane-pet">
+    <div class="stats-grid">
+      <div class="stat-card"><em>今日敲击</em><strong id="stKeys">0</strong></div>
+      <div class="stat-card"><em>今日鼠标</em><strong id="stMoves">0</strong></div>
+      <div class="stat-card"><em>今日专注</em><strong id="stFocus">0m</strong></div>
+    </div>
+
+    <div class="sec-lbl">选择萌宠伙伴</div>
+    <div class="skins" id="skins">
+      <button class="skin-btn on" data-skin="mochi"><span>🐱</span>星露团子</button>
+      <button class="skin-btn" data-skin="shiba"><span>🐶</span>霓虹柴犬</button>
+      <button class="skin-btn" data-skin="ghost"><span>👻</span>云朵幽灵</button>
+    </div>
+
+    <div class="row-opt">
+      <span>桌宠大小</span>
+      <div class="seg" id="scaleSeg">
+        <button data-scale="0.88">小</button>
+        <button class="on" data-scale="1">中</button>
+        <button data-scale="1.14">大</button>
+      </div>
+    </div>
+
+    <div class="row-opt">
+      <span>轻推提示音</span>
+      <div class="seg" id="soundSeg">
+        <button class="on" data-sound="1">开启</button>
+        <button data-sound="0">静音</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Tab 3: 设置（连接与权限） -->
+  <div class="tab-pane" id="pane-conn">
+    <div class="field"><label>名字</label><input id="name" maxlength="12" placeholder="例如：阿泽" spellcheck="false"></div>
+    <div class="field"><label>房间号</label><input id="room" maxlength="8" placeholder="4-8位房间码" spellcheck="false"></div>
+    <div class="field"><label>服务</label><input id="server" spellcheck="false"></div>
+
+    <button class="connect" id="connect">保存并连接</button>
+
+    <div class="hint" id="hookHint">
+      未获得辅助功能权限，目前仅判断"有没有在动"。
+      <button id="grant">去授权</button>
+    </div>
+
+    <div style="display:flex;justify-content:flex-end;margin-top:auto">
+      <button class="mini" id="quit" style="color:#ff8fa8;border-color:rgba(255,143,168,.28)">退出桌宠</button>
+    </div>
+  </div>
+
+  <div class="p-foot">
+    <span id="connState">未连接</span>
+    <span id="roomState">—</span>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  var bridge = window.petBridge;
+  var DEFAULT_SERVER = 'https://37muykx7ffwvkif25h0.traesite.cn';
+  var COLORS = {
+    active: '#3fe0ff', busy: '#8b5cf6', online: '#7fe7c4',
+    idle: '#8b98ab', focus: '#8b5cf6', meeting: '#ffc75c',
+    break: '#9dff6a', away: '#46536a'
+  };
+  var MODE_CYCLE = ['auto', 'focus', 'meeting', 'break'];
+  var MODE_TEXT = { auto: '自动', focus: '专注中', meeting: '开会中', break: '摸鱼中' };
+  var PET_EMOJI = { mochi: '🐱', shiba: '🐶', ghost: '👻' };
+
+  var S = {
+    id: '',
+    config: {},
+    mode: 'auto',
+    pet: 'mochi',
+    note: '',
+    scale: 1,
+    sound: true,
+    members: [],
+    known: {},
+    last: { idleSeconds: 0, keys: 0, moves: 0 },
+    daily: { keys: 0, moves: 0, focusMinutes: 0 },
+    focusEnd: 0,
+    focusBy: '',
+    focusCountedForEnd: 0,
+    power: 'awake',
+    connected: false,
+    expanded: false,
+    hookActive: false,
+    quietSamples: 0,
+    tickAt: Date.now()
+  };
+
+  function $(id) { return document.getElementById(id); }
+  function genId() {
+    if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+    return 'u' + Math.random().toString(36).slice(2) + Date.now().toString(36);
+  }
+  function baseUrl() {
+    return String(S.config.server || DEFAULT_SERVER).replace(/\/+$/, '');
+  }
+  function pad2(n) { return n < 10 ? '0' + n : '' + n; }
+  function fmtIdle(sec) {
+    sec = Math.max(0, Math.round(sec));
+    if (sec < 60) return sec + 's';
+    if (sec < 3600) return Math.floor(sec / 60) + 'm';
+    return Math.floor(sec / 3600) + 'h';
+  }
+  function fmtNum(n) {
+    n = Number(n) || 0;
+    return n >= 1000 ? (n / 1000).toFixed(1) + 'k' : String(n);
+  }
+
+  /* ---------- 柔和提示音（Web Audio） ---------- */
+  function playChime() {
+    if (!S.sound) return;
+    try {
+      var Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return;
+      var ctx = new Ctx();
+      var now = ctx.currentTime;
+      [587.33, 880].forEach(function (freq, idx) {
+        var osc = ctx.createOscillator();
+        var gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, now + idx * 0.08);
+        gain.gain.setValueAtTime(0.001, now + idx * 0.08);
+        gain.gain.exponentialRampToValueAtTime(0.08, now + idx * 0.08 + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.08 + 0.25);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now + idx * 0.08);
+        osc.stop(now + idx * 0.08 + 0.26);
+      });
+    } catch (e) {}
+  }
+
+  /* ---------- 气泡与粒子特效 ---------- */
+  var bubbleTimer = null;
+  function showBubble(text, kind, duration) {
+    var el = $('bubble');
+    el.textContent = text;
+    el.className = 'bubble on' + (kind ? ' ' + kind : '');
+    clearTimeout(bubbleTimer);
+    bubbleTimer = setTimeout(function () {
+      el.classList.remove('on');
+    }, duration || 3000);
+  }
+
+  function spawnParticles(chars, color) {
+    var box = $('particles');
+    chars.forEach(function (ch, idx) {
+      var p = document.createElement('span');
+      p.className = 'ptc';
+      p.textContent = ch;
+      p.style.color = color || '#ff7ab8';
+      p.style.left = (72 + Math.random() * 116) + 'px';
+      p.style.top = (66 + Math.random() * 34) + 'px';
+      p.style.animationDelay = (idx * 90) + 'ms';
+      box.appendChild(p);
+      setTimeout(function () { p.remove(); }, 1100);
+    });
+  }
+
+  var happyTimer = null;
+  function petHappy() {
+    var pet = $('pet');
+    pet.classList.remove('happy');
+    void pet.offsetWidth;
+    pet.classList.add('happy');
+    spawnParticles(['♥', '✦', '♥'], '#ff7ab8');
+    clearTimeout(happyTimer);
+    happyTimer = setTimeout(function () { pet.classList.remove('happy'); }, 1500);
+  }
+
+  /* ---------- 状态计算 ---------- */
+  function setCaption(text, color, idle) {
+    $('capText').textContent = text;
+    $('caption').style.setProperty('--sc', color || '#7fe7c4');
+    $('capIdle').textContent = idle || '';
+  }
+
+  function localState(snap) {
+    var idle = Number(snap.idleSeconds) || 0;
+    var keys = Number(snap.keys2s !== undefined ? snap.keys2s : snap.keys) || 0;
+    var moves = Number(snap.moves2s !== undefined ? snap.moves2s : snap.moves) || 0;
+    if (S.power !== 'awake') return { visual: 'away', label: '电脑休眠中', idle: idle };
+    if (S.mode !== 'auto') {
+      return { visual: S.mode, label: MODE_TEXT[S.mode] || '在线', idle: idle };
+    }
+    if (idle >= 180) return { visual: 'away', label: '离开', idle: idle };
+    if (idle >= 60) return { visual: 'idle', label: '挂着', idle: idle };
+    if (keys >= 6) return { visual: 'busy', label: '疯狂输出', idle: idle };
+    if (keys >= 2) return { visual: 'active', label: '正在输入', idle: idle };
+    if (moves >= 8 || snap.inferredActive) return { visual: 'active', label: '正在操作', idle: idle };
+    return { visual: 'online', label: '在线', idle: idle };
+  }
+
+  function applyState(st) {
+    if (!st) return;
+    $('pet').setAttribute('data-state', st.visual);
+    var sub = st.idle > 4 && S.mode === 'auto' ? '空闲 ' + fmtIdle(st.idle) : '';
+    setCaption(st.label, COLORS[st.visual] || '#7fe7c4', sub);
+  }
+
+  function applySkin(skin) {
+    S.pet = skin || 'mochi';
+    $('pet').setAttribute('data-pet', S.pet);
+    Array.prototype.forEach.call(document.querySelectorAll('#skins .skin-btn'), function (b) {
+      b.classList.toggle('on', b.getAttribute('data-skin') === S.pet);
+    });
+  }
+
+  function applyScale(scale) {
+    S.scale = Number(scale) || 1;
+    $('petWrap').style.setProperty('--pet-scale', String(S.scale));
+    Array.prototype.forEach.call(document.querySelectorAll('#scaleSeg button'), function (b) {
+      b.classList.toggle('on', Number(b.getAttribute('data-scale')) === S.scale);
+    });
+  }
+
+  function applySound(on) {
+    S.sound = !!on;
+    Array.prototype.forEach.call(document.querySelectorAll('#soundSeg button'), function (b) {
+      b.classList.toggle('on', (b.getAttribute('data-sound') === '1') === S.sound);
+    });
+  }
+
+  function applyModeUI() {
+    Array.prototype.forEach.call(document.querySelectorAll('#modes .chip'), function (c) {
+      c.classList.toggle('on', c.getAttribute('data-mode') === S.mode);
+    });
+    $('qMode').textContent = S.mode === 'auto' ? '状态' : MODE_TEXT[S.mode];
+    $('qMode').classList.toggle('on', S.mode !== 'auto');
+  }
+
+  /* ---------- 心跳与服务端交互 ---------- */
+  function post(path, payload) {
+    return fetch(baseUrl() + path, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(payload)
+    }).then(function (res) {
+      if (!res.ok) throw new Error('http ' + res.status);
+      return res.json();
+    });
+  }
+
+  function beat(snap) {
+    if (!S.config.room || !S.config.name) return;
+    post('/api/heartbeat', {
+      room: S.config.room,
+      id: S.id,
+      name: S.config.name,
+      pet: S.pet,
+      note: S.note,
+      mode: S.mode,
+      signals: {
+        idleSeconds: snap.idleSeconds,
+        keys: snap.keys,
+        moves: snap.moves,
+        visible: S.power === 'awake',
+        source: 'desktop'
+      }
+    }).then(function (data) {
+      S.connected = true;
+      S.members = data.members || [];
+      S.focusEnd = data.focusEnd || 0;
+      S.focusBy = data.focusBy || '';
+
+      S.members.forEach(function (m) {
+        if (m.id !== S.id) S.known[m.id] = { name: m.name, pet: m.pet || 'mochi', at: Date.now() };
+        if (m.id === S.id && m.pokes && m.pokes.length) {
+          var lastPoke = m.pokes[m.pokes.length - 1];
+          $('pet').classList.remove('poked');
+          void $('pet').offsetWidth;
+          $('pet').classList.add('poked');
+          spawnParticles(['⚡', '♥', '✨'], '#ff7ab8');
+          showBubble('「' + (lastPoke.from || '好友') + '」轻推了你一下！', 'poke', 4000);
+          playChime();
+        }
+      });
+      render();
+    }).catch(function () {
+      S.connected = false;
+      renderFooter();
+    });
+  }
+
+  function pokeFriend(id, name) {
+    post('/api/poke', { room: S.config.room, from: S.id, to: id }).then(function () {
+      showBubble('已轻推 ' + name + ' ~', '', 2000);
+    }).catch(function () {
+      showBubble('轻推失败，请检查网络', 'poke', 2200);
+    });
+  }
+
+  function toggleFocus() {
+    if (!S.config.room || !S.config.name) {
+      togglePanel(true);
+      return;
+    }
+    var active = S.focusEnd - Date.now() > 0;
+    var minutes = active ? 0 : 25;
+    post('/api/focus', { room: S.config.room, from: S.id, minutes: minutes }).then(function (data) {
+      S.focusEnd = data.focusEnd || 0;
+      S.focusBy = data.focusBy || '';
+      renderFocus();
+      if (minutes > 0) showBubble('已发起 25 分钟一起专注！', 'focus', 3000);
+      else showBubble('已结束本次专注', '', 2000);
+    });
+  }
+
+  /* ---------- 渲染 ---------- */
+  function render() {
+    applyState(S.local);
+    renderFriends();
+    renderFocus();
+    renderStats();
+    renderFooter();
+  }
+
+  function renderFocus() {
+    var left = S.focusEnd - Date.now();
+    var active = left > 0;
+    var capF = $('capFocus');
+    capF.classList.toggle('on', active);
+    $('qFocus').classList.toggle('on', active);
+
+    if (active) {
+      var txt = pad2(Math.floor(left / 60000)) + ':' + pad2(Math.floor((left % 60000) / 1000));
+      capF.textContent = txt;
+      $('focusTime').textContent = txt;
+      $('focusLabel').textContent = (S.focusBy || '好友') + ' 专注中';
+      $('focusBtn').textContent = '结束';
+      S.focusCountedForEnd = S.focusEnd;
+    } else {
+      if (S.focusCountedForEnd && S.focusCountedForEnd <= Date.now()) {
+        S.focusCountedForEnd = 0;
+        bridge.addFocusMinutes(25).then(function (ds) {
+          S.daily = ds;
+          renderStats();
+        });
+        showBubble('🎉 本轮专注完成，休息一下吧！', 'focus', 4500);
+        playChime();
+      }
+      $('focusTime').textContent = '';
+      $('focusLabel').textContent = '一起专注 25 分钟';
+      $('focusBtn').textContent = '开始';
+    }
+  }
+
+  function renderStats() {
+    $('stKeys').textContent = fmtNum(S.daily.keys);
+    $('stMoves').textContent = fmtNum(S.daily.moves);
+    $('stFocus').textContent = (S.daily.focusMinutes || 0) + 'm';
+  }
+
+  function renderFriends() {
+    var box = $('friends');
+    box.innerHTML = '';
+    var rows = [];
+    var online = S.members.filter(function (m) { return m.id !== S.id; });
+
+    online.forEach(function (m) {
+      rows.push({
+        id: m.id,
+        name: m.name,
+        pet: m.pet || 'mochi',
+        note: m.note || '',
+        state: m.status.label,
+        key: m.status.key,
+        off: false
+      });
+    });
+
+    var ids = online.map(function (m) { return m.id; });
+    Object.keys(S.known).forEach(function (id) {
+      if (ids.indexOf(id) !== -1) return;
+      if (Date.now() - S.known[id].at > 10 * 60 * 1000) {
+        delete S.known[id];
+        return;
+      }
+      rows.push({
+        id: id,
+        name: S.known[id].name,
+        pet: S.known[id].pet || 'mochi',
+        note: '',
+        state: '离线',
+        key: 'away',
+        off: true
+      });
+    });
+
+    if (!rows.length) {
+      var empty = document.createElement('div');
+      empty.className = 'fempty';
+      empty.textContent = S.config.room ? '房间里还没有其他好友，点右上角「看板」邀请' : '请先在「设置」中填写昵称和房间号';
+      box.appendChild(empty);
+      return;
+    }
+
+    rows.slice(0, 10).forEach(function (row) {
+      var el = document.createElement('div');
+      el.className = 'friend' + (row.off ? ' off' : '');
+
+      var av = document.createElement('div');
+      av.className = 'f-avatar';
+      av.textContent = PET_EMOJI[row.pet] || '🐱';
+
+      var info = document.createElement('div');
+      info.className = 'f-info';
+
+      var name = document.createElement('div');
+      name.className = 'fname';
+      name.textContent = row.name;
+
+      var sub = document.createElement('div');
+      sub.className = 'fsub';
+      var dot = document.createElement('i');
+      dot.className = 'fdot';
+      dot.style.setProperty('--sc', COLORS[row.key] || '#46536a');
+      var st = document.createElement('span');
+      st.textContent = row.state;
+      sub.appendChild(dot);
+      sub.appendChild(st);
+      if (row.note) {
+        var nt = document.createElement('span');
+        nt.className = 'fnote';
+        nt.textContent = '· ' + row.note;
+        sub.appendChild(nt);
+      }
+
+      info.appendChild(name);
+      info.appendChild(sub);
+      el.appendChild(av);
+      el.appendChild(info);
+
+      if (!row.off) {
+        var btn = document.createElement('button');
+        btn.className = 'fpoke';
+        btn.textContent = '轻推';
+        btn.addEventListener('click', function () { pokeFriend(row.id, row.name); });
+        el.appendChild(btn);
+      }
+      box.appendChild(el);
+    });
+  }
+
+  function renderFooter() {
+    var el = $('connState');
+    el.textContent = S.connected ? '已连接' : '未连接';
+    el.className = S.connected ? 'ok' : 'bad';
+    var count = S.members.filter(function (m) { return m.id !== S.id; }).length;
+    $('roomState').textContent = S.config.room ? '房间 ' + S.config.room + ' (' + (count + 1) + '人)' : '—';
+  }
+
+  function updateHookHint(snap) {
+    if (snap.trusted === false || !snap.hookActive) {
+      $('hookHint').classList.add('on');
+      return;
+    }
+    if (snap.idleSeconds < 5 && snap.keys === 0 && snap.moves === 0) S.quietSamples += 1;
+    else S.quietSamples = 0;
+    $('hookHint').classList.toggle('on', S.quietSamples >= 4);
+  }
+
+  /* ---------- 主进程信号 ---------- */
+  bridge.onSignals(function (snap) {
+    S.last = {
+      idleSeconds: snap.idleSeconds,
+      keys: Number(snap.keys2s) || 0,
+      moves: Number(snap.moves2s) || 0,
+      inferredActive: !!snap.inferredActive
+    };
+    S.daily = {
+      keys: snap.dailyKeys || 0,
+      moves: snap.dailyMoves || 0,
+      focusMinutes: snap.dailyFocusMinutes || 0
+    };
+    S.hookActive = !!snap.hookActive && snap.trusted !== false;
+    S.tickAt = Date.now();
+    S.local = localState(snap);
+    applyState(S.local);
+    updateHookHint(snap);
+    if (S.expanded) renderStats();
+    if (S.config.room && S.config.name) beat(S.last);
+  });
+
+  /* 真实按键：左右爪交替敲击 + 键帽随机霓虹闪光 */
+  var handAlt = false;
+  bridge.onKey(function () {
+    if (S.power !== 'awake') return;
+    handAlt = !handAlt;
+    var hand = document.querySelector(handAlt ? '.hand-l' : '.hand-r');
+    if (hand) {
+      hand.animate([
+        { transform: 'translateY(0)' },
+        { transform: 'translateY(3.5px) scale(.96)' },
+        { transform: 'translateY(0)' }
+      ], { duration: 115, easing: 'ease-out' });
+    }
+    var keys = document.querySelectorAll('.key');
+    if (keys.length) {
+      var k = keys[Math.floor(Math.random() * keys.length)];
+      k.animate([
+        { fill: '#2e4a75' },
+        { fill: S.mode === 'focus' ? '#a78bfa' : '#5ceeff' },
+        { fill: '#2e4a75' }
+      ], { duration: 180, easing: 'ease-out' });
+    }
+  });
+
+  bridge.onPower(function (state) {
+    if (state === 'sleep' || state === 'locked') {
+      S.power = 'asleep';
+      $('pet').setAttribute('data-state', 'away');
+      setCaption(state === 'sleep' ? '电脑休眠中' : '屏幕已锁定', '#46536a');
+    } else {
+      S.power = 'awake';
+      S.last = { idleSeconds: 0, keys: 0, moves: 0 };
+      beat(S.last);
+    }
+  });
+
+  bridge.onSetMode(function (mode) {
+    S.mode = mode || 'auto';
+    bridge.setConfig({ mode: S.mode });
+    applyModeUI();
+    S.local = localState(S.last);
+    applyState(S.local);
+    beat(S.last);
+  });
+
+  bridge.onClickThrough(function (enabled) {
+    if (enabled) showBubble('已开启鼠标穿透（可在托盘取消）', '', 2600);
+    else showBubble('已恢复鼠标交互', '', 2000);
+  });
+
+  /* ---------- 交互 ---------- */
+  function togglePanel(open) {
+    S.expanded = typeof open === 'boolean' ? open : !S.expanded;
+    document.body.classList.toggle('expanded', S.expanded);
+    bridge.resize(S.expanded);
+    if (S.expanded) render();
+  }
+
+  /* 拖拽与单击/双击区分 */
+  var stage = document.querySelector('.stage');
+  var drag = { active: false, moved: false, sx: 0, sy: 0, onPet: false };
+  var clickTimer = null;
+
+  stage.addEventListener('pointerdown', function (e) {
+    if (e.button !== 0) return;
+    if (e.target.closest('.panel, .caption, .quick-bar, button, input')) return;
+    drag.active = true;
+    drag.moved = false;
+    drag.sx = e.screenX;
+    drag.sy = e.screenY;
+    drag.onPet = !!e.target.closest('.pet');
+    bridge.dragStart();
+    document.body.classList.add('dragging');
+    try { stage.setPointerCapture(e.pointerId); } catch (err) {}
+  });
+
+  stage.addEventListener('pointermove', function (e) {
+    if (!drag.active) return;
+    var dx = e.screenX - drag.sx;
+    var dy = e.screenY - drag.sy;
+    if (!drag.moved && Math.abs(dx) + Math.abs(dy) > 4) drag.moved = true;
+    if (drag.moved) bridge.dragMove(dx, dy);
+  });
+
+  function endDrag() {
+    if (!drag.active) return;
+    drag.active = false;
+    document.body.classList.remove('dragging');
+    bridge.dragEnd();
+    if (!drag.moved && drag.onPet) {
+      if (clickTimer) {
+        clearTimeout(clickTimer);
+        clickTimer = null;
+        petHappy();
+        showBubble('贴贴~ 今天也要元气满满！', '', 2200);
+      } else {
+        clickTimer = setTimeout(function () {
+          clickTimer = null;
+          togglePanel();
+        }, 230);
+      }
+    }
+  }
+
+  stage.addEventListener('pointerup', endDrag);
+  stage.addEventListener('pointercancel', endDrag);
+
+  $('caption').addEventListener('click', function () { togglePanel(); });
+  $('collapse').addEventListener('click', function () { togglePanel(false); });
+  $('qExpand').addEventListener('click', function () { togglePanel(); });
+  $('qPet').addEventListener('click', function () {
+    petHappy();
+    showBubble('好舒服~ 蹭蹭你！', '', 2000);
+  });
+  $('qMode').addEventListener('click', function () {
+    var idx = (MODE_CYCLE.indexOf(S.mode) + 1) % MODE_CYCLE.length;
+    S.mode = MODE_CYCLE[idx];
+    bridge.setConfig({ mode: S.mode });
+    bridge.syncMode(S.mode);
+    applyModeUI();
+    S.local = localState(S.last);
+    applyState(S.local);
+    beat(S.last);
+    showBubble('状态切换为：' + MODE_TEXT[S.mode], '', 1800);
+  });
+  $('qFocus').addEventListener('click', toggleFocus);
+  $('focusBtn').addEventListener('click', toggleFocus);
+
+  /* Tab 切换 */
+  $('tabs').addEventListener('click', function (e) {
+    var btn = e.target.closest('.tab');
+    if (!btn) return;
+    var tab = btn.getAttribute('data-tab');
+    Array.prototype.forEach.call(document.querySelectorAll('.tab'), function (b) {
+      b.classList.toggle('on', b === btn);
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('.tab-pane'), function (p) {
+      p.classList.toggle('on', p.id === 'pane-' + tab);
+    });
+  });
+
+  /* 状态模式芯片 */
+  $('modes').addEventListener('click', function (e) {
+    var btn = e.target.closest('.chip');
+    if (!btn) return;
+    S.mode = btn.getAttribute('data-mode');
+    bridge.setConfig({ mode: S.mode });
+    bridge.syncMode(S.mode);
+    applyModeUI();
+    S.local = localState(S.last);
+    applyState(S.local);
+    beat(S.last);
+  });
+
+  /* 状态签名 */
+  function saveNote() {
+    S.note = $('noteInput').value.trim().slice(0, 24);
+    $('noteInput').value = S.note;
+    bridge.setConfig({ note: S.note });
+    beat(S.last);
+    showBubble(S.note ? '签名已更新：' + S.note : '已清空状态签名', '', 2000);
+  }
+  $('noteSave').addEventListener('click', saveNote);
+  $('noteInput').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') saveNote();
+  });
+
+  /* 皮肤、大小与声音设置 */
+  $('skins').addEventListener('click', function (e) {
+    var btn = e.target.closest('.skin-btn');
+    if (!btn) return;
+    applySkin(btn.getAttribute('data-skin'));
+    bridge.setConfig({ pet: S.pet });
+    petHappy();
+    beat(S.last);
+  });
+
+  $('scaleSeg').addEventListener('click', function (e) {
+    var btn = e.target.closest('button');
+    if (!btn) return;
+    applyScale(btn.getAttribute('data-scale'));
+    bridge.setConfig({ scale: S.scale });
+  });
+
+  $('soundSeg').addEventListener('click', function (e) {
+    var btn = e.target.closest('button');
+    if (!btn) return;
+    applySound(btn.getAttribute('data-sound') === '1');
+    bridge.setConfig({ sound: S.sound });
+    if (S.sound) playChime();
+  });
+
+  /* 连接设置 */
+  $('connect').addEventListener('click', function () {
+    var name = $('name').value.trim().slice(0, 12);
+    var room = $('room').value.trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
+    var server = $('server').value.trim() || DEFAULT_SERVER;
+    if (!name) { $('name').focus(); return; }
+    if (room.length < 4) { $('room').focus(); return; }
+    S.config = Object.assign(S.config, { name: name, room: room, server: server });
+    bridge.setConfig({ name: name, room: room, server: server });
+    $('name').value = name;
+    $('room').value = room;
+    $('server').value = server;
+    $('connState').textContent = '连接中';
+    beat(S.last);
+    setTimeout(function () { if (S.connected) showBubble('已连接到房间 ' + room, '', 2200); }, 500);
+  });
+
+  ['name', 'room', 'server'].forEach(function (id) {
+    $(id).addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') $('connect').click();
+    });
+  });
+
+  $('openBoard').addEventListener('click', function () {
+    if (!S.config.room) {
+      document.querySelector('[data-tab="conn"]').click();
+      $('room').focus();
+      return;
+    }
+    bridge.openExternal(baseUrl() + '/?r=' + encodeURIComponent(S.config.room));
+  });
+
+  $('grant').addEventListener('click', function () { bridge.openAccessibility(); });
+  $('quit').addEventListener('click', function () { bridge.quit(); });
+
+  /* 每秒刷新空闲时间 & 专注倒计时 */
+  setInterval(function () {
+    if (S.focusEnd > 0) renderFocus();
+    if (S.power !== 'awake' || !S.local) return;
+    if (S.mode !== 'auto' || S.local.visual === 'active' || S.local.visual === 'busy') return;
+    var extra = Math.round((Date.now() - S.tickAt) / 1000);
+    var idle = S.local.idle + extra;
+    setCaption(S.local.label, COLORS[S.local.visual] || '#7fe7c4', idle > 4 ? '空闲 ' + fmtIdle(idle) : '');
+  }, 1000);
+
+  /* ---------- 启动 ---------- */
+  bridge.getConfig().then(function (cfg) {
+    S.config = cfg || {};
+    if (!S.config.id) {
+      S.config.id = genId();
+      bridge.setConfig({ id: S.config.id });
+    }
+    S.id = S.config.id;
+    S.mode = S.config.mode || 'auto';
+    S.note = S.config.note || '';
+    applySkin(S.config.pet || 'mochi');
+    applyScale(S.config.scale || 1);
+    applySound(S.config.sound !== false);
+    applyModeUI();
+    bridge.syncMode(S.mode);
+
+    $('name').value = S.config.name || '';
+    $('room').value = S.config.room || '';
+    $('server').value = S.config.server || DEFAULT_SERVER;
+    $('noteInput').value = S.note;
+    renderFooter();
+    if (S.config.name && S.config.room) beat(S.last);
+  });
+})();
+</script>
+</body>
+</html>

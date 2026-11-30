@@ -1,0 +1,242 @@
+'use strict';
+
+const http = require('node:http');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const PORT = Number(process.env.PORT || 8000);
+const HOST = '0.0.0.0';
+const MEMBER_TTL = 25 * 1000;
+const POKE_TTL = 20 * 1000;
+const MAX_MEMBERS = 16;
+
+const HTML = fs.readFileSync(path.join(__dirname, 'index.html'));
+
+/** code -> { members: Map<id, member>, focusEnd: number, focusTotal: number, focusBy: string } */
+const rooms = new Map();
+
+const MODE_LABEL = { focus: '专注中', meeting: '开会中', break: '摸鱼中', away: '离开' };
+const MODE_RANK = { active: 0, busy: 1, online: 2, idle: 3, focus: 3, break: 4, meeting: 4, away: 5 };
+const VALID_PETS = new Set(['mochi', 'shiba', 'ghost']);
+
+function getRoom(code) {
+  let room = rooms.get(code);
+  if (!room) {
+    room = { members: new Map(), focusEnd: 0, focusTotal: 0, focusBy: '' };
+    rooms.set(code, room);
+  }
+  return room;
+}
+
+function prune(room) {
+  const now = Date.now();
+  for (const [id, m] of room.members) {
+    if (now - m.lastSeen > MEMBER_TTL) room.members.delete(id);
+  }
+}
+
+function deriveStatus(member) {
+  const s = member.signals || {};
+  const idle = Number(s.idleSeconds) || 0;
+  const keys = Number(s.keys) || Number(s.typing) || 0;
+  const moves = Number(s.moves) || 0;
+  if (member.mode && member.mode !== 'auto' && MODE_LABEL[member.mode]) {
+    return { key: member.mode, label: MODE_LABEL[member.mode] };
+  }
+  if (!s.visible) return { key: 'away', label: '离开' };
+  if (idle >= 180) return { key: 'away', label: '离开' };
+  if (idle >= 60) return { key: 'idle', label: '挂着' };
+  if (keys >= 15) return { key: 'busy', label: '疯狂输出' };
+  if (keys >= 4) return { key: 'active', label: '正在输入' };
+  if (moves >= 20) return { key: 'active', label: '正在操作' };
+  return { key: 'online', label: '在线' };
+}
+
+function snapshot(room, selfId) {
+  const now = Date.now();
+  const list = [];
+  for (const m of room.members.values()) {
+    const status = deriveStatus(m);
+    const pokes = (m.pokes || []).filter((p) => now - p.at < POKE_TTL);
+    m.pokes = [];
+    list.push({
+      id: m.id,
+      name: m.name,
+      pet: m.pet || 'mochi',
+      note: m.note || '',
+      status,
+      idle: Math.max(0, Math.round(Number(m.signals.idleSeconds) || 0)),
+      activity: Math.min(1, (Number(m.signals.keys) || Number(m.signals.typing) || 0) / 15 + (Number(m.signals.moves) || 0) / 600),
+      via: m.signals.source === 'desktop' ? 'desktop' : 'web',
+      onlineSeconds: Math.round((now - m.joinedAt) / 1000),
+      pokes: m.id === selfId ? pokes : undefined,
+    });
+  }
+  list.sort((a, b) => {
+    const r = (MODE_RANK[a.status.key] ?? 9) - (MODE_RANK[b.status.key] ?? 9);
+    return r !== 0 ? r : b.activity - a.activity;
+  });
+  return list;
+}
+
+const CORS = {
+  'access-control-allow-origin': '*',
+  'access-control-allow-methods': 'GET, POST, OPTIONS',
+  'access-control-allow-headers': 'content-type',
+};
+
+function sendJSON(res, code, payload) {
+  const body = Buffer.from(JSON.stringify(payload));
+  res.writeHead(code, {
+    'content-type': 'application/json; charset=utf-8',
+    'cache-control': 'no-store',
+    'content-length': body.length,
+    ...CORS,
+  });
+  res.end(body);
+}
+
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    const chunks = [];
+    req.on('data', (c) => {
+      size += c.length;
+      if (size > 32 * 1024) {
+        reject(new Error('payload too large'));
+        req.destroy();
+        return;
+      }
+      chunks.push(c);
+    });
+    req.on('end', () => {
+      if (!chunks.length) return resolve({});
+      try {
+        resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+      } catch (err) {
+        reject(new Error('invalid json'));
+      }
+    });
+    req.on('error', reject);
+  });
+}
+
+const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+  const pathname = url.pathname;
+
+  if (req.method === 'OPTIONS') {
+    res.writeHead(204, CORS);
+    return res.end();
+  }
+
+  if (req.method === 'GET' && (pathname === '/' || pathname === '/index.html')) {
+    res.writeHead(200, {
+      'content-type': 'text/html; charset=utf-8',
+      'cache-control': 'no-store',
+      'content-length': HTML.length,
+    });
+    return res.end(HTML);
+  }
+
+  if (pathname === '/favicon.ico') {
+    res.writeHead(204);
+    return res.end();
+  }
+
+  if (pathname === '/api/health') return sendJSON(res, 200, { ok: true });
+
+  if (pathname.startsWith('/api/') && req.method === 'POST') {
+    let body;
+    try {
+      body = await readBody(req);
+    } catch (err) {
+      return sendJSON(res, 400, { error: err.message });
+    }
+
+    const code = String(body.room || '').toUpperCase();
+    if (!/^[A-Z0-9]{4,8}$/.test(code)) return sendJSON(res, 400, { error: 'bad room code' });
+    const room = getRoom(code);
+    prune(room);
+    const now = Date.now();
+    if (room.focusEnd && room.focusEnd <= now) {
+      room.focusEnd = 0;
+      room.focusTotal = 0;
+      room.focusBy = '';
+    }
+
+    if (pathname === '/api/heartbeat') {
+      const id = String(body.id || '');
+      if (!id) return sendJSON(res, 400, { error: 'missing id' });
+      if (!room.members.has(id) && room.members.size >= MAX_MEMBERS) {
+        return sendJSON(res, 429, { error: 'room full' });
+      }
+      const name = String(body.name || '').trim().slice(0, 16) || '匿名';
+      const pet = VALID_PETS.has(body.pet) ? body.pet : 'mochi';
+      const note = typeof body.note === 'string' ? body.note.trim().slice(0, 24) : '';
+      const prev = room.members.get(id);
+      room.members.set(id, {
+        id,
+        name,
+        pet,
+        note,
+        mode: typeof body.mode === 'string' ? body.mode : 'auto',
+        signals: body.signals && typeof body.signals === 'object' ? body.signals : {},
+        lastSeen: now,
+        joinedAt: prev ? prev.joinedAt : now,
+        pokes: prev ? prev.pokes : [],
+      });
+      return sendJSON(res, 200, {
+        now,
+        focusEnd: room.focusEnd,
+        focusTotal: room.focusTotal,
+        focusBy: room.focusBy,
+        members: snapshot(room, id),
+      });
+    }
+
+    if (pathname === '/api/poke') {
+      const from = room.members.get(String(body.from || ''));
+      const target = room.members.get(String(body.to || ''));
+      if (!from || !target) return sendJSON(res, 404, { error: 'member not found' });
+      target.pokes = target.pokes || [];
+      target.pokes.push({ from: from.name, fromId: from.id, at: now });
+      return sendJSON(res, 200, { ok: true });
+    }
+
+    if (pathname === '/api/focus') {
+      const member = room.members.get(String(body.from || ''));
+      const minutes = Math.max(0, Math.min(120, Math.round(Number(body.minutes) || 0)));
+      if (!member) return sendJSON(res, 404, { error: 'member not found' });
+      room.focusTotal = minutes ? minutes * 60 * 1000 : 0;
+      room.focusEnd = minutes ? now + room.focusTotal : 0;
+      room.focusBy = minutes ? member.name : '';
+      return sendJSON(res, 200, { focusEnd: room.focusEnd, focusTotal: room.focusTotal, focusBy: room.focusBy });
+    }
+
+    return sendJSON(res, 404, { error: 'not found' });
+  }
+
+  return sendJSON(res, 404, { error: 'not found' });
+});
+
+setInterval(() => {
+  const now = Date.now();
+  for (const [code, room] of rooms) {
+    prune(room);
+    if (room.focusEnd && room.focusEnd <= now) {
+      room.focusEnd = 0;
+      room.focusTotal = 0;
+      room.focusBy = '';
+    }
+    if (room.members.size === 0 && !room.focusEnd) rooms.delete(code);
+  }
+}, 60 * 1000).unref();
+
+server.listen(PORT, HOST, () => {
+  console.log(`co-presence listening on ${HOST}:${PORT}`);
+});
+
+for (const sig of ['SIGTERM', 'SIGINT']) {
+  process.on(sig, () => server.close(() => process.exit(0)));
+}
