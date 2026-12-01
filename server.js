@@ -94,9 +94,9 @@ function canonicalId(code, name) {
 }
 
 /** 合并网页端与桌面端上报的信号，两端同时在线时只保留一张卡片 */
-function mergeSignals(prev, incoming, source, now) {
+function mergeSignals(prev, incoming, source, now, mode) {
   const sources = prev && prev.sources ? Object.assign({}, prev.sources) : {};
-  sources[source] = { signals: incoming || {}, at: now };
+  sources[source] = { signals: incoming || {}, mode: mode || 'auto', at: now };
   for (const key of Object.keys(sources)) {
     if (now - sources[key].at > MEMBER_TTL) delete sources[key];
   }
@@ -104,17 +104,24 @@ function mergeSignals(prev, incoming, source, now) {
   let keys = 0;
   let moves = 0;
   let visible = false;
+  let mergedMode = 'auto';
+  let manualAt = -1;
   for (const item of Object.values(sources)) {
     const s = item.signals || {};
     idle = Math.min(idle, Number(s.idleSeconds) || 0);
     keys = Math.max(keys, Number(s.keys) || Number(s.typing) || 0);
     moves = Math.max(moves, Number(s.moves) || 0);
     if (s.visible !== false) visible = true;
+    if (item.mode && item.mode !== 'auto' && item.at >= manualAt) {
+      mergedMode = item.mode;
+      manualAt = item.at;
+    }
   }
   if (!Number.isFinite(idle)) idle = 0;
   return {
     signals: { idleSeconds: idle, keys, moves, visible, source },
     sources,
+    mode: mergedMode,
     via: sources.desktop ? 'desktop' : 'web'
   };
 }
@@ -215,13 +222,14 @@ const server = http.createServer(async (req, res) => {
       const note = typeof body.note === 'string' ? body.note.trim().slice(0, 24) : '';
       const prev = room.members.get(id);
       const source = body.signals && body.signals.source === 'desktop' ? 'desktop' : 'web';
-      const merged = mergeSignals(prev, body.signals, source, now);
+      const mode = typeof body.mode === 'string' ? body.mode : 'auto';
+      const merged = mergeSignals(prev, body.signals, source, now, mode);
       room.members.set(id, {
         id,
         name,
         pet,
         note,
-        mode: typeof body.mode === 'string' ? body.mode : 'auto',
+        mode: merged.mode,
         signals: merged.signals,
         sources: merged.sources,
         via: merged.via,

@@ -821,6 +821,7 @@
     focusCountedForEnd: 0,
     power: 'awake',
     connected: false,
+    selfStatus: null,
     expanded: false,
     hookActive: false,
     quietSamples: 0,
@@ -939,6 +940,10 @@
     setCaption(st.label, COLORS[st.visual] || '#7fe7c4', sub);
   }
 
+  function currentState() {
+    return S.connected && S.selfStatus ? S.selfStatus : S.local;
+  }
+
   function applySkin(skin) {
     S.pet = skin || 'mochi';
     $('pet').setAttribute('data-pet', S.pet);
@@ -1008,8 +1013,15 @@
       S.members = data.members || [];
       S.focusEnd = data.focusEnd || 0;
       S.focusBy = data.focusBy || '';
-
+      S.selfStatus = null;
       S.members.forEach(function (m) {
+        if (m.id === S.id && m.status) {
+          S.selfStatus = {
+            visual: m.status.key,
+            label: m.status.label,
+            idle: m.idleSeconds || 0
+          };
+        }
         if (m.id !== S.id) S.known[m.id] = { name: m.name, pet: m.pet || 'mochi', at: Date.now() };
         if (m.id === S.id && m.pokes && m.pokes.length) {
           var lastPoke = m.pokes[m.pokes.length - 1];
@@ -1024,6 +1036,8 @@
       render();
     }).catch(function () {
       S.connected = false;
+      S.selfStatus = null;
+      applyState(S.local);
       renderFooter();
     });
   }
@@ -1054,7 +1068,7 @@
 
   /* ---------- 渲染 ---------- */
   function render() {
-    applyState(S.local);
+    applyState(currentState());
     renderFriends();
     renderFocus();
     renderStats();
@@ -1222,7 +1236,7 @@
     S.hookActive = !!snap.hookActive && snap.trusted !== false;
     S.tickAt = Date.now();
     S.local = localState(snap);
-    applyState(S.local);
+    applyState(currentState());
     updateHookHint(snap);
     if (S.expanded) renderStats();
     if (S.config.room && S.config.name) beat(S.last);
@@ -1269,6 +1283,7 @@
     bridge.setConfig({ mode: S.mode });
     applyModeUI();
     S.local = localState(S.last);
+    S.selfStatus = null;
     applyState(S.local);
     beat(S.last);
   });
