@@ -1000,6 +1000,11 @@
       }
     }).then(function (data) {
       S.connected = true;
+      if (data.selfId && data.selfId !== S.id) {
+        S.id = data.selfId;
+        S.config.id = S.id;
+        bridge.setConfig({ id: S.id });
+      }
       S.members = data.members || [];
       S.focusEnd = data.focusEnd || 0;
       S.focusBy = data.focusBy || '';

@@ -693,6 +693,10 @@
       }
     }).then(function (data) {
       setConn(true);
+      if (data.selfId && data.selfId !== S.id) {
+        S.id = data.selfId;
+        sessionStorage.setItem('cp_id', S.id);
+      }
       S.members = data.members || [];
       S.focusEnd = data.focusEnd || 0;
       S.focusTotal = data.focusTotal || (25 * 60 * 1000);

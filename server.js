@@ -67,7 +67,7 @@ function snapshot(room, selfId) {
       status,
       idle: Math.max(0, Math.round(Number(m.signals.idleSeconds) || 0)),
       activity: Math.min(1, (Number(m.signals.keys) || Number(m.signals.typing) || 0) / 15 + (Number(m.signals.moves) || 0) / 600),
-      via: m.signals.source === 'desktop' ? 'desktop' : 'web',
+      via: m.via || (m.signals.source === 'desktop' ? 'desktop' : 'web'),
       onlineSeconds: Math.round((now - m.joinedAt) / 1000),
       pokes: m.id === selfId ? pokes : undefined,
     });
@@ -77,6 +77,46 @@ function snapshot(room, selfId) {
     return r !== 0 ? r : b.activity - a.activity;
   });
   return list;
+}
+
+function hashId(text) {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i += 1) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return 'u' + h.toString(36);
+}
+
+/** 同一房间里同名的人视为同一个成员，网页和桌宠共用一个身份 */
+function canonicalId(code, name) {
+  return hashId(code + '|' + name.trim().toLowerCase());
+}
+
+/** 合并网页端与桌面端上报的信号，两端同时在线时只保留一张卡片 */
+function mergeSignals(prev, incoming, source, now) {
+  const sources = prev && prev.sources ? Object.assign({}, prev.sources) : {};
+  sources[source] = { signals: incoming || {}, at: now };
+  for (const key of Object.keys(sources)) {
+    if (now - sources[key].at > MEMBER_TTL) delete sources[key];
+  }
+  let idle = Infinity;
+  let keys = 0;
+  let moves = 0;
+  let visible = false;
+  for (const item of Object.values(sources)) {
+    const s = item.signals || {};
+    idle = Math.min(idle, Number(s.idleSeconds) || 0);
+    keys = Math.max(keys, Number(s.keys) || Number(s.typing) || 0);
+    moves = Math.max(moves, Number(s.moves) || 0);
+    if (s.visible !== false) visible = true;
+  }
+  if (!Number.isFinite(idle)) idle = 0;
+  return {
+    signals: { idleSeconds: idle, keys, moves, visible, source },
+    sources,
+    via: sources.desktop ? 'desktop' : 'web'
+  };
 }
 
 const CORS = {
@@ -166,28 +206,32 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (pathname === '/api/heartbeat') {
-      const id = String(body.id || '');
-      if (!id) return sendJSON(res, 400, { error: 'missing id' });
+      const name = String(body.name || '').trim().slice(0, 16) || '匿名';
+      const id = canonicalId(code, name);
       if (!room.members.has(id) && room.members.size >= MAX_MEMBERS) {
         return sendJSON(res, 429, { error: 'room full' });
       }
-      const name = String(body.name || '').trim().slice(0, 16) || '匿名';
       const pet = VALID_PETS.has(body.pet) ? body.pet : 'mochi';
       const note = typeof body.note === 'string' ? body.note.trim().slice(0, 24) : '';
       const prev = room.members.get(id);
+      const source = body.signals && body.signals.source === 'desktop' ? 'desktop' : 'web';
+      const merged = mergeSignals(prev, body.signals, source, now);
       room.members.set(id, {
         id,
         name,
         pet,
         note,
         mode: typeof body.mode === 'string' ? body.mode : 'auto',
-        signals: body.signals && typeof body.signals === 'object' ? body.signals : {},
+        signals: merged.signals,
+        sources: merged.sources,
+        via: merged.via,
         lastSeen: now,
         joinedAt: prev ? prev.joinedAt : now,
         pokes: prev ? prev.pokes : [],
       });
       return sendJSON(res, 200, {
         now,
+        selfId: id,
         focusEnd: room.focusEnd,
         focusTotal: room.focusTotal,
         focusBy: room.focusBy,
