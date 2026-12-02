@@ -10,6 +10,10 @@ const fs = require('node:fs');
 const COMPACT = { width: 260, height: 312 };
 const EXPANDED = { width: 356, height: 612 };
 
+// macOS transparent frameless window triggers GPU process crash (exit_code=15)
+app.disableHardwareAcceleration();
+app.commandLine.appendSwitch('disable-gpu-process-crash-limit');
+
 let win = null;
 let tray = null;
 let sampler = null;
@@ -79,13 +83,27 @@ function startInputHook() {
   try {
     const { uIOhook } = require('uiohook-napi');
     if (!hook.bound) {
+      let lastMouseEmit = 0;
       uIOhook.on('keydown', () => {
         stats.keys += 1;
         if (win && !win.isDestroyed() && !win.webContents.isDestroyed()) {
           win.webContents.send('pet:key');
         }
       });
-      uIOhook.on('mousemove', () => { stats.moves += 1; });
+      uIOhook.on('mousemove', (e) => {
+        stats.moves += 1;
+        const now = Date.now();
+        if (now - lastMouseEmit > 110 && win && !win.isDestroyed() && !win.webContents.isDestroyed()) {
+          lastMouseEmit = now;
+          win.webContents.send('pet:mouse', { type: 'move', x: e.x, y: e.y });
+        }
+      });
+      uIOhook.on('mousedown', () => {
+        stats.moves += 2;
+        if (win && !win.isDestroyed() && !win.webContents.isDestroyed()) {
+          win.webContents.send('pet:mouse', { type: 'click' });
+        }
+      });
       hook.bound = true;
     }
     uIOhook.start();
