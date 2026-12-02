@@ -7,8 +7,8 @@ const {
 const path = require('node:path');
 const fs = require('node:fs');
 
-const COMPACT = { width: 260, height: 312 };
-const EXPANDED = { width: 356, height: 612 };
+const COMPACT = { width: 204, height: 224 };
+const EXPANDED = { width: 356, height: 526 };
 
 // macOS transparent frameless window triggers GPU process crash (exit_code=15)
 app.disableHardwareAcceleration();
@@ -357,6 +357,12 @@ function bindIpc() {
       currentMode = mode;
       rebuildTrayMenu();
     }
+  });
+
+  ipcMain.on('pet:ignore-mouse', (_event, ignore) => {
+    if (clickThrough || !win || win.isDestroyed()) return;
+    if (ignore) win.setIgnoreMouseEvents(true, { forward: true });
+    else win.setIgnoreMouseEvents(false);
   });
 
   ipcMain.on('pet:open-accessibility', () => {

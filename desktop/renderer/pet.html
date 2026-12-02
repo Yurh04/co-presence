@@ -23,27 +23,20 @@
     -webkit-user-select:none;user-select:none;cursor:default;
   }
 
-  /* ---------- 舞台区域 ---------- */
+  /* ---------- 舞台区域（紧贴宠物轮廓） ---------- */
   .stage{
-    height:312px;position:relative;
+    height:224px;position:relative;
     display:flex;flex-direction:column;align-items:center;justify-content:flex-end;
-    padding-bottom:10px;gap:6px;
+    padding-bottom:6px;gap:5px;
   }
-  .grip{
-    position:absolute;top:7px;left:50%;transform:translateX(-50%);
-    width:52px;height:14px;display:flex;align-items:center;justify-content:center;gap:4px;
-    pointer-events:none;opacity:.35;transition:opacity .2s;
-  }
-  .stage:hover .grip{opacity:.75}
-  .grip i{width:4px;height:4px;border-radius:50%;background:#cfd9e6}
 
   /* ---------- 头顶气泡 ---------- */
   .bubble{
-    position:absolute;top:16px;left:50%;transform:translateX(-50%) translateY(6px);
-    max-width:228px;padding:6px 11px;border-radius:12px;
+    position:absolute;top:2px;left:50%;transform:translateX(-50%) translateY(6px);
+    max-width:196px;padding:5px 10px;border-radius:11px;
     background:rgba(13,19,31,.94);border:1px solid rgba(63,224,255,.38);
     box-shadow:0 10px 24px -10px rgba(0,0,0,.85);
-    font-size:11px;line-height:1.4;color:#e6f6ff;text-align:center;
+    font-size:10.5px;line-height:1.35;color:#e6f6ff;text-align:center;
     white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
     opacity:0;pointer-events:none;z-index:20;
     transition:opacity .25s ease, transform .25s cubic-bezier(.2,.9,.2,1);
@@ -70,13 +63,13 @@
   /* ---------- 萌宠容器 ---------- */
   .pet-wrap{
     position:relative;display:flex;align-items:center;justify-content:center;
-    width:180px;height:186px;
-    transform:scale(var(--pet-scale, 1));transform-origin:50% 90%;
+    width:166px;height:174px;
+    transform:scale(var(--pet-scale, 1));transform-origin:50% 92%;
     transition:transform .25s cubic-bezier(.2,.9,.2,1);
   }
   .pet{
     --glow:rgba(63,224,255,.42);
-    position:relative;width:180px;height:186px;cursor:grab;
+    position:relative;width:166px;height:174px;cursor:grab;
     transition:filter .4s ease,opacity .4s ease;
     animation:pet-float 4.2s ease-in-out infinite;
   }
@@ -84,11 +77,25 @@
   body.dragging .pet{cursor:grabbing}
   .pet:active{transform:scale(.96)}
 
-  /* 皮肤可见性控制 */
+  /* 皮肤可见性控制与手臂/爪子配色变量 */
   .skin{display:none}
+  .pet[data-pet="mochi"]{--arm-color:#eef6ff;--paw-fill:#ffffff;--paw-stroke:#bdd6f7}
+  .pet[data-pet="shiba"]{--arm-color:#ff9f50;--paw-fill:#fff6eb;--paw-stroke:#d96b27}
+  .pet[data-pet="ghost"]{--arm-color:#9ceaff;--paw-fill:#e4fbff;--paw-stroke:rgba(255,255,255,.85)}
   .pet[data-pet="mochi"] .skin-mochi{display:block}
   .pet[data-pet="shiba"] .skin-shiba{display:block}
   .pet[data-pet="ghost"] .skin-ghost{display:block}
+
+  /* 手臂与爪子自然连接 */
+  .pet .arm-l,.pet .arm-r{
+    fill:none;stroke:var(--arm-color,#eef6ff);stroke-width:11;stroke-linecap:round;
+    transition:d .2s cubic-bezier(.2,.8,.2,1), stroke .3s ease;
+  }
+  .pet .paw-fill{fill:var(--paw-fill,#ffffff);stroke:var(--paw-stroke,#bdd6f7);stroke-width:1.3;transition:fill .3s,stroke .3s}
+  .pet .arm-r{d:path("M 114 118 Q 112 136 92 146")}
+  .pet.using-mouse .arm-r{d:path("M 115 118 Q 130 128 138 144")}
+  .pet .hand-r{transition:transform .2s cubic-bezier(.2,.8,.2,1)}
+  .pet.using-mouse .hand-r{transform:translate(46px,-1px)}
 
   /* 基础骨骼动画 */
   .pet .ground{fill:var(--glow);opacity:.48;filter:blur(6px);transition:fill .45s ease}
@@ -106,6 +113,7 @@
   }
   .pet .kb-group{transition:opacity .3s ease, transform .3s ease}
   .pet .hand-l,.pet .hand-r{transform-box:fill-box;transform-origin:center}
+  .pet .mouse-rig{transform-box:fill-box;transform-origin:center;transition:transform .14s ease-out}
 
   .pet .zzz{
     position:absolute;right:16px;top:24px;font-family:ui-monospace,monospace;font-size:12px;font-weight:700;
@@ -133,6 +141,7 @@
   }
 
   @keyframes hand-tap{0%,100%{transform:translateY(0)}50%{transform:translateY(3.2px) scale(.97)}}
+  @keyframes mouse-glide{0%,100%{transform:translate(0,0)}30%{transform:translate(3.5px,-1.5px)}70%{transform:translate(-3px,1.5px)}}
 
   /* 各状态表现 */
   .pet[data-state="online"]{--glow:rgba(127,231,196,.48)}
@@ -142,13 +151,15 @@
   .pet[data-state="active"] .head-g{animation:type-bob .95s ease-in-out infinite}
   .pet[data-state="active"] .tail-g{animation:tail-wag 1.4s ease-in-out infinite}
   .pet[data-state="active"] .hand-l{animation:hand-tap .38s ease-in-out infinite}
-  .pet[data-state="active"] .hand-r{animation:hand-tap .38s ease-in-out .19s infinite}
+  .pet[data-state="active"]:not(.using-mouse) .hand-r{animation:hand-tap .38s ease-in-out .19s infinite}
+  .pet[data-state="active"].using-mouse .mouse-rig{animation:mouse-glide 1.8s ease-in-out infinite}
 
   .pet[data-state="busy"]{--glow:rgba(139,92,246,.88);animation:none}
   .pet[data-state="busy"] .head-g{animation:type-bob .55s ease-in-out infinite}
   .pet[data-state="busy"] .tail-g{animation:tail-wag .75s ease-in-out infinite}
   .pet[data-state="busy"] .hand-l{animation:hand-tap .22s ease-in-out infinite}
-  .pet[data-state="busy"] .hand-r{animation:hand-tap .22s ease-in-out .11s infinite}
+  .pet[data-state="busy"]:not(.using-mouse) .hand-r{animation:hand-tap .22s ease-in-out .11s infinite}
+  .pet[data-state="busy"].using-mouse .mouse-rig{animation:mouse-glide .9s ease-in-out infinite}
   .pet[data-state="busy"] .eye-open{display:none}
   .pet[data-state="busy"] .eye-star{display:block}
   .pet[data-state="busy"] .mouth-smile{display:none}
@@ -372,13 +383,12 @@
 <body>
 
 <div class="stage">
-  <div class="grip"><i></i><i></i><i></i></div>
   <div class="bubble" id="bubble"></div>
   <div class="particles" id="particles"></div>
 
   <div class="pet-wrap" id="petWrap">
     <div class="pet" id="pet" data-pet="mochi" data-state="online" title="拖拽移动 · 双击摸摸头 · 单击展开">
-      <svg class="art" viewBox="0 0 180 186" xmlns="http://www.w3.org/2000/svg">
+      <svg class="art" viewBox="14 16 152 162" xmlns="http://www.w3.org/2000/svg">
         <defs>
           <!-- 星露团子渐变 -->
           <radialGradient id="mHead" cx="38%" cy="28%" r="75%">
@@ -645,34 +655,50 @@
           <circle cx="92" cy="126" r="1.5" fill="#ffffff" opacity=".7"/>
         </g>
 
-        <!-- ================= 机械键盘与小爪子 ================= -->
+        <!-- ================= 机械键盘 + 鼠标与连接手臂（同时出现） ================= -->
         <g class="kb-group">
-          <rect x="38" y="148" width="104" height="22" rx="6" fill="url(#kbGrad)" stroke="rgba(120,210,255,.38)" stroke-width="1.2"/>
-          <!-- 两排发光键帽 -->
+          <!-- 左侧：机械键盘 -->
+          <rect x="24" y="148" width="92" height="22" rx="5.5" fill="url(#kbGrad)" stroke="rgba(120,210,255,.38)" stroke-width="1.2"/>
           <g>
-            <rect class="key" x="44" y="152" width="11" height="6" rx="1.6" fill="#2e4a75"/>
-            <rect class="key" x="57" y="152" width="11" height="6" rx="1.6" fill="#2e4a75"/>
-            <rect class="key" x="70" y="152" width="11" height="6" rx="1.6" fill="#2e4a75"/>
-            <rect class="key" x="83" y="152" width="11" height="6" rx="1.6" fill="#2e4a75"/>
-            <rect class="key" x="96" y="152" width="11" height="6" rx="1.6" fill="#2e4a75"/>
-            <rect class="key" x="109" y="152" width="11" height="6" rx="1.6" fill="#2e4a75"/>
-            <rect class="key" x="122" y="152" width="14" height="6" rx="1.6" fill="#2e4a75"/>
+            <rect class="key" x="29" y="152" width="10" height="6" rx="1.5" fill="#2e4a75"/>
+            <rect class="key" x="41" y="152" width="10" height="6" rx="1.5" fill="#2e4a75"/>
+            <rect class="key" x="53" y="152" width="10" height="6" rx="1.5" fill="#2e4a75"/>
+            <rect class="key" x="65" y="152" width="10" height="6" rx="1.5" fill="#2e4a75"/>
+            <rect class="key" x="77" y="152" width="10" height="6" rx="1.5" fill="#2e4a75"/>
+            <rect class="key" x="89" y="152" width="10" height="6" rx="1.5" fill="#2e4a75"/>
+            <rect class="key" x="101" y="152" width="10" height="6" rx="1.5" fill="#2e4a75"/>
 
-            <rect class="key" x="44" y="160" width="14" height="6" rx="1.6" fill="#2e4a75"/>
-            <rect class="key" x="60" y="160" width="11" height="6" rx="1.6" fill="#2e4a75"/>
-            <rect class="key" x="73" y="160" width="32" height="6" rx="1.6" fill="#355584"/>
-            <rect class="key" x="107" y="160" width="11" height="6" rx="1.6" fill="#2e4a75"/>
-            <rect class="key" x="120" y="160" width="16" height="6" rx="1.6" fill="#2e4a75"/>
+            <rect class="key" x="29" y="160" width="13" height="6" rx="1.5" fill="#2e4a75"/>
+            <rect class="key" x="44" y="160" width="10" height="6" rx="1.5" fill="#2e4a75"/>
+            <rect class="key" x="56" y="160" width="28" height="6" rx="1.5" fill="#355584"/>
+            <rect class="key" x="86" y="160" width="10" height="6" rx="1.5" fill="#2e4a75"/>
+            <rect class="key" x="98" y="160" width="13" height="6" rx="1.5" fill="#2e4a75"/>
           </g>
-          <!-- 左小爪 -->
+
+          <!-- 右侧：鼠标垫微光底托 -->
+          <ellipse cx="138" cy="161" rx="20" ry="10" fill="rgba(63,224,255,.08)" stroke="rgba(120,210,255,.22)" stroke-width="1"/>
+
+          <!-- 右侧：无线人体工学鼠标 -->
+          <g class="mouse-rig" id="mouseRig">
+            <rect x="126" y="146" width="24" height="25" rx="11" fill="url(#kbGrad)" stroke="#5ceeff" stroke-width="1.2"/>
+            <line x1="138" y1="146.5" x2="138" y2="155" stroke="rgba(140,238,255,.4)" stroke-width="1"/>
+            <line x1="126.5" y1="155" x2="149.5" y2="155" stroke="rgba(140,238,255,.35)" stroke-width="1"/>
+            <rect class="mouse-wheel" x="136.3" y="148.2" width="3.4" height="5.5" rx="1.7" fill="#3fe0ff"/>
+            <path d="M 132 166 Q 138 168.5 144 166" fill="none" stroke="#8b5cf6" stroke-width="2" stroke-linecap="round"/>
+          </g>
+
+          <!-- 左手臂 + 左小爪（始终在键盘左侧） -->
+          <path class="arm-l" d="M 65 118 Q 57 132 50 146"/>
           <g class="hand-l">
-            <ellipse cx="64" cy="147" rx="10" ry="7.5" fill="#ffffff" stroke="#bdd6f7" stroke-width="1.2"/>
-            <circle cx="64" cy="148.5" r="3" fill="#ff9ec2" opacity=".75"/>
+            <ellipse class="paw-fill" cx="50" cy="147" rx="9.5" ry="7"/>
+            <circle cx="50" cy="148.5" r="2.8" fill="#ff9ec2" opacity=".78"/>
           </g>
-          <!-- 右小爪 -->
-          <g class="hand-r">
-            <ellipse cx="116" cy="147" rx="10" ry="7.5" fill="#ffffff" stroke="#bdd6f7" stroke-width="1.2"/>
-            <circle cx="116" cy="148.5" r="3" fill="#ff9ec2" opacity=".75"/>
+
+          <!-- 右手臂 + 右小爪（默认在键盘右侧，用鼠标时平滑伸向鼠标） -->
+          <path class="arm-r" id="armR" d="M 114 118 Q 112 136 92 146"/>
+          <g class="hand-r" id="handR">
+            <ellipse class="paw-fill" cx="92" cy="147" rx="9.5" ry="7"/>
+            <circle cx="92" cy="148.5" r="2.8" fill="#ff9ec2" opacity=".78"/>
           </g>
         </g>
       </svg>
@@ -1021,6 +1047,9 @@
             label: m.status.label,
             idle: m.idleSeconds || 0
           };
+          // 形象由服务端权威同步——网页改了桌宠跟着变
+          var remotePet = m.pet || 'mochi';
+          if (remotePet !== S.pet) applySkin(remotePet);
         }
         if (m.id !== S.id) S.known[m.id] = { name: m.name, pet: m.pet || 'mochi', at: Date.now() };
         if (m.id === S.id && m.pokes && m.pokes.length) {
@@ -1242,10 +1271,21 @@
     if (S.config.room && S.config.name) beat(S.last);
   });
 
-  /* 真实按键：左右爪交替敲击 + 键帽随机霓虹闪光 */
+  /* 真实按键：双手回归键盘，左右爪交替敲击 + 键帽随机霓虹闪光 */
   var handAlt = false;
+  var mouseModeTimer = null;
+  function setUsingMouse(on) {
+    $('pet').classList.toggle('using-mouse', !!on);
+    if (!on) {
+      var rig = $('mouseRig');
+      if (rig) rig.style.transform = 'translate(0,0)';
+    }
+  }
+
   bridge.onKey(function () {
     if (S.power !== 'awake') return;
+    clearTimeout(mouseModeTimer);
+    setUsingMouse(false);
     handAlt = !handAlt;
     var hand = document.querySelector(handAlt ? '.hand-l' : '.hand-r');
     if (hand) {
@@ -1263,6 +1303,53 @@
         { fill: S.mode === 'focus' ? '#a78bfa' : '#5ceeff' },
         { fill: '#2e4a75' }
       ], { duration: 180, easing: 'ease-out' });
+    }
+  });
+
+  /* 真实鼠标移动与点击：左手留在键盘，右手移到鼠标上并同步滑动/点击 */
+  var lastMousePos = null;
+  var mouseResetTimer = null;
+  bridge.onMouse(function (evt) {
+    if (S.power !== 'awake' || !evt) return;
+    setUsingMouse(true);
+    clearTimeout(mouseModeTimer);
+    mouseModeTimer = setTimeout(function () { setUsingMouse(false); }, 1800);
+
+    var rig = $('mouseRig');
+    var handR = $('handR');
+    var wheel = document.querySelector('.mouse-wheel');
+    if (evt.type === 'click') {
+      if (handR) {
+        handR.animate([
+          { transform: 'translate(46px,-1px)' },
+          { transform: 'translate(46px,2px) scale(.96)' },
+          { transform: 'translate(46px,-1px)' }
+        ], { duration: 120, easing: 'ease-out' });
+      }
+      if (wheel) {
+        wheel.animate([
+          { fill: '#3fe0ff' },
+          { fill: '#ffffff' },
+          { fill: '#3fe0ff' }
+        ], { duration: 200, easing: 'ease-out' });
+      }
+      return;
+    }
+    if (evt.type === 'move' && rig) {
+      var dx = 0;
+      var dy = 0;
+      if (lastMousePos) {
+        dx = Math.max(-4.5, Math.min(4.5, (evt.x - lastMousePos.x) * 0.12));
+        dy = Math.max(-2.5, Math.min(2.5, (evt.y - lastMousePos.y) * 0.12));
+      }
+      lastMousePos = { x: evt.x, y: evt.y };
+      rig.style.transform = 'translate(' + dx.toFixed(1) + 'px,' + dy.toFixed(1) + 'px)';
+      if (handR) handR.style.transform = 'translate(' + (46 + dx).toFixed(1) + 'px,' + (-1 + dy).toFixed(1) + 'px)';
+      clearTimeout(mouseResetTimer);
+      mouseResetTimer = setTimeout(function () {
+        if (rig) rig.style.transform = 'translate(0,0)';
+        if (handR && $('pet').classList.contains('using-mouse')) handR.style.transform = '';
+      }, 260);
     }
   });
 
@@ -1298,8 +1385,35 @@
     S.expanded = typeof open === 'boolean' ? open : !S.expanded;
     document.body.classList.toggle('expanded', S.expanded);
     bridge.resize(S.expanded);
-    if (S.expanded) render();
+    if (S.expanded) {
+      bridge.setIgnoreMouse(false);
+      render();
+    }
   }
+
+  /* 轮廓外框：紧凑态下鼠标在透明空白处自动穿透，移到宠物/胶囊/快捷栏上自动恢复交互 */
+  var lastIgnore = null;
+  document.addEventListener('mousemove', function (e) {
+    if (S.expanded || drag.active) {
+      if (lastIgnore !== false) {
+        lastIgnore = false;
+        bridge.setIgnoreMouse(false);
+      }
+      return;
+    }
+    var hit = e.target && e.target.closest && e.target.closest('.art > g, .art .ground ~ *, .caption, .quick-bar');
+    var ignore = !hit;
+    if (ignore !== lastIgnore) {
+      lastIgnore = ignore;
+      bridge.setIgnoreMouse(ignore);
+    }
+  });
+  document.addEventListener('mouseleave', function () {
+    if (!S.expanded && !drag.active && lastIgnore !== true) {
+      lastIgnore = true;
+      bridge.setIgnoreMouse(true);
+    }
+  });
 
   /* 拖拽与单击/双击区分 */
   var stage = document.querySelector('.stage');

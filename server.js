@@ -22,7 +22,7 @@ const VALID_PETS = new Set(['mochi', 'shiba', 'ghost']);
 function getRoom(code) {
   let room = rooms.get(code);
   if (!room) {
-    room = { members: new Map(), focusEnd: 0, focusTotal: 0, focusBy: '' };
+    room = { members: new Map(), prefs: new Map(), focusEnd: 0, focusTotal: 0, focusBy: '' };
     rooms.set(code, room);
   }
   return room;
@@ -218,12 +218,28 @@ const server = http.createServer(async (req, res) => {
       if (!room.members.has(id) && room.members.size >= MAX_MEMBERS) {
         return sendJSON(res, 429, { error: 'room full' });
       }
-      const pet = VALID_PETS.has(body.pet) ? body.pet : 'mochi';
-      const note = typeof body.note === 'string' ? body.note.trim().slice(0, 24) : '';
       const prev = room.members.get(id);
       const source = body.signals && body.signals.source === 'desktop' ? 'desktop' : 'web';
       const mode = typeof body.mode === 'string' ? body.mode : 'auto';
       const merged = mergeSignals(prev, body.signals, source, now, mode);
+
+      // Pet 合并：桌宠心跳带的默认 mochi 不覆盖网页/另一端显式设的非默认 pet
+      // （否则桌宠每 2s 心跳都会把网页选的 ghost 抹回 mochi）
+      const incomingPet = VALID_PETS.has(body.pet) ? body.pet : null;
+      const prevPet = prev && prev.pet;
+      let pet;
+      if (incomingPet === 'mochi' && prevPet && prevPet !== 'mochi') {
+        // 只上报了默认 mochi，沿用之前的非默认 pet
+        pet = prevPet;
+      } else if (incomingPet) {
+        // 显式上报了非默认 pet（或确实要改回 mochi），采用
+        pet = incomingPet;
+      } else {
+        pet = prevPet || 'mochi';
+      }
+
+      const note = typeof body.note === 'string' ? body.note.trim().slice(0, 24) : (prev && prev.note) || '';
+
       room.members.set(id, {
         id,
         name,
