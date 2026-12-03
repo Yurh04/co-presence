@@ -66,6 +66,7 @@ function snapshot(room, selfId) {
       pet: m.pet || 'mochi',
       note: m.note || '',
       status,
+      mode: m.mode || 'auto',
       idle: Math.max(0, Math.round(Number(m.signals.idleSeconds) || 0)),
       activity: Math.min(1, (Number(m.signals.keys) || Number(m.signals.typing) || 0) / 15 + (Number(m.signals.moves) || 0) / 600),
       via: m.via || (m.signals.source === 'desktop' ? 'desktop' : 'web'),
@@ -96,9 +97,15 @@ function canonicalId(code, name) {
 }
 
 /** 合并网页端与桌面端上报的信号，两端同时在线时只保留一张卡片 */
-function mergeSignals(prev, incoming, source, now, mode) {
+function mergeSignals(prev, incoming, source, now, mode, modeAt) {
   const sources = prev && prev.sources ? Object.assign({}, prev.sources) : {};
-  sources[source] = { signals: incoming || {}, mode: mode || 'auto', at: now };
+  sources[source] = {
+    signals: incoming || {},
+    mode: mode || 'auto',
+    // 显式改状态的时间（0 = 从未手动改过）。心跳重复上报不会刷新它
+    modeAt: Math.max(0, Math.round(Number(modeAt) || 0)),
+    at: now,
+  };
   for (const key of Object.keys(sources)) {
     if (now - sources[key].at > MEMBER_TTL) delete sources[key];
   }
@@ -107,16 +114,20 @@ function mergeSignals(prev, incoming, source, now, mode) {
   let moves = 0;
   let visible = false;
   let mergedMode = 'auto';
-  let manualAt = -1;
+  // 按「最后一次显式改状态」决定胜出方，而不是按心跳时间，
+  // 否则桌宠每秒心跳会把网页刚点的状态立刻盖回去
+  let bestModeAt = 0;
+  let bestSeenAt = -1;
   for (const item of Object.values(sources)) {
     const s = item.signals || {};
     idle = Math.min(idle, Number(s.idleSeconds) || 0);
     keys = Math.max(keys, Number(s.keys) || Number(s.typing) || 0);
     moves = Math.max(moves, Number(s.moves) || 0);
     if (s.visible !== false) visible = true;
-    if (item.mode && item.mode !== 'auto' && item.at >= manualAt) {
+    if (item.modeAt > 0 && (item.modeAt > bestModeAt || (item.modeAt === bestModeAt && item.at > bestSeenAt))) {
       mergedMode = item.mode;
-      manualAt = item.at;
+      bestModeAt = item.modeAt;
+      bestSeenAt = item.at;
     }
   }
   if (!Number.isFinite(idle)) idle = 0;
@@ -281,7 +292,8 @@ const server = http.createServer(async (req, res) => {
       const prev = room.members.get(id);
       const source = body.signals && body.signals.source === 'desktop' ? 'desktop' : 'web';
       const mode = typeof body.mode === 'string' ? body.mode : 'auto';
-      const merged = mergeSignals(prev, body.signals, source, now, mode);
+      const modeAt = body.modeAt;
+      const merged = mergeSignals(prev, body.signals, source, now, mode, modeAt);
       const presence = updatePresence(prev && prev.presence, merged.signals, now);
       const daily = sanitizeDaily(body.daily);
 
@@ -302,7 +314,15 @@ const server = http.createServer(async (req, res) => {
         pet = incomingPet;
       }
 
-      const note = typeof body.note === 'string' ? body.note.trim().slice(0, 24) : (prev && prev.note) || '';
+      // 状态签名同样按「最后一次显式修改」合并，避免另一端心跳把新签名冲掉
+      const incomingNote = typeof body.note === 'string' ? body.note.trim().slice(0, 24) : null;
+      const incomingNoteAt = Math.max(0, Math.round(Number(body.noteAt) || 0));
+      let note = (prev && prev.note) || '';
+      let noteAt = (prev && prev.noteAt) || 0;
+      if (incomingNote !== null && (!prev || incomingNoteAt > noteAt)) {
+        note = incomingNote;
+        noteAt = incomingNoteAt || noteAt;
+      }
 
       room.members.set(id, {
         id,
@@ -310,6 +330,7 @@ const server = http.createServer(async (req, res) => {
         pet,
         petChangedAt,
         note,
+        noteAt,
         mode: merged.mode,
         signals: merged.signals,
         sources: merged.sources,

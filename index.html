@@ -512,8 +512,12 @@
     petAt: Number(localStorage.getItem('cp_pet_at')) || 0,
     petDirty: false,
     note: localStorage.getItem('cp_note') || '',
+    noteAt: Number(localStorage.getItem('cp_note_at')) || 0,
+    noteDirty: false,
     room: readRoom(),
     mode: 'auto',
+    modeAt: Number(localStorage.getItem('cp_mode_at')) || 0,
+    modeDirty: false,
     lastInput: Date.now(),
     typing: 0,
     joinedAt: Date.now(),
@@ -699,7 +703,9 @@
       pet: S.pet,
       petChangedAt: S.petAt,
       note: S.note,
+      noteAt: S.noteAt,
       mode: S.mode,
+      modeAt: S.modeAt,
       signals: {
         idleSeconds: idleSeconds(),
         typing: typing,
@@ -724,6 +730,25 @@
           Array.prototype.forEach.call(document.querySelectorAll('#pets .chip'), function (c) {
             c.classList.toggle('on', c.getAttribute('data-pet') === S.pet);
           });
+        }
+        // 状态同样以服务端为准——桌宠端切了专注/开会，网页的高亮跟着变
+        if (m.id === S.id && m.mode) {
+          if (m.mode === S.mode) S.modeDirty = false;
+          else if (!S.modeDirty) {
+            S.mode = m.mode;
+            Array.prototype.forEach.call(document.querySelectorAll('#modes .chip'), function (c) {
+              c.classList.toggle('on', c.getAttribute('data-mode') === S.mode);
+            });
+          }
+        }
+        // 签名也跟随服务端（桌宠端更新签名后网页输入框同步）
+        if (m.id === S.id && typeof m.note === 'string') {
+          if (m.note === S.note) S.noteDirty = false;
+          else if (!S.noteDirty) {
+            S.note = m.note;
+            localStorage.setItem('cp_note', S.note);
+            if (document.activeElement !== $('myNote')) $('myNote').value = S.note;
+          }
         }
         var arr = S.history[m.id] || [];
         arr.push(clamp(m.activity || 0, 0, 1));
@@ -879,6 +904,9 @@
     var btn = e.target.closest('.chip');
     if (!btn) return;
     S.mode = btn.getAttribute('data-mode');
+    S.modeAt = Date.now();
+    S.modeDirty = true;
+    localStorage.setItem('cp_mode_at', String(S.modeAt));
     Array.prototype.forEach.call(this.querySelectorAll('.chip'), function (c) {
       c.classList.toggle('on', c === btn);
     });
@@ -909,8 +937,11 @@
 
   $('myNote').addEventListener('change', function () {
     S.note = this.value.trim().slice(0, 24);
+    S.noteAt = Date.now();
+    S.noteDirty = true;
     this.value = S.note;
     localStorage.setItem('cp_note', S.note);
+    localStorage.setItem('cp_note_at', String(S.noteAt));
     beat();
   });
 

@@ -860,6 +860,10 @@
     id: '',
     config: {},
     mode: 'auto',
+    modeAt: 0,
+    modeDirty: false,
+    noteAt: 0,
+    noteDirty: false,
     pet: 'mochi',
     petChangedAt: 0,
     note: '',
@@ -1066,7 +1070,9 @@
       pet: S.pet,
       petChangedAt: S.petChangedAt || 0,
       note: S.note,
+      noteAt: S.noteAt || 0,
       mode: S.mode,
+      modeAt: S.modeAt || 0,
       signals: {
         idleSeconds: snap.idleSeconds,
         keys: snap.keys,
@@ -1095,11 +1101,32 @@
           S.selfStatus = {
             visual: m.status.key,
             label: m.status.label,
-            idle: m.idleSeconds || 0
+            idle: m.idle || 0
           };
+          // 状态以服务端为准——网页切了专注/开会，桌宠跟着变（本地刚点选时等下一次心跳收敛）
+          if (m.mode) {
+            if (m.mode === S.mode) {
+              S.modeDirty = false;
+            } else if (!S.modeDirty) {
+              S.mode = m.mode;
+              bridge.setConfig({ mode: S.mode });
+              bridge.syncMode(S.mode);
+              applyModeUI();
+              S.local = localState(S.last);
+            }
+          }
           // 形象由服务端权威同步——网页改了桌宠跟着变（本地刚点选时除外，等下一次心跳收敛）
           var remotePet = m.pet || 'mochi';
           if (remotePet !== S.pet && sentPet === S.pet) applySkin(remotePet);
+          // 签名同理：网页改了签名，桌宠输入框跟着变
+          if (typeof m.note === 'string') {
+            if (m.note === S.note) S.noteDirty = false;
+            else if (!S.noteDirty) {
+              S.note = m.note;
+              bridge.setConfig({ note: S.note });
+              if (document.activeElement !== $('noteInput')) $('noteInput').value = S.note;
+            }
+          }
         }
         if (m.id !== S.id) S.known[m.id] = { name: m.name, pet: m.pet || 'mochi', at: Date.now() };
         if (m.id === S.id && m.pokes && m.pokes.length) {
@@ -1417,7 +1444,9 @@
 
   bridge.onSetMode(function (mode) {
     S.mode = mode || 'auto';
-    bridge.setConfig({ mode: S.mode });
+    S.modeAt = Date.now();
+    S.modeDirty = true;
+    bridge.setConfig({ mode: S.mode, modeAt: S.modeAt });
     applyModeUI();
     S.local = localState(S.last);
     S.selfStatus = null;
@@ -1530,7 +1559,9 @@
   $('qMode').addEventListener('click', function () {
     var idx = (MODE_CYCLE.indexOf(S.mode) + 1) % MODE_CYCLE.length;
     S.mode = MODE_CYCLE[idx];
-    bridge.setConfig({ mode: S.mode });
+    S.modeAt = Date.now();
+    S.modeDirty = true;
+    bridge.setConfig({ mode: S.mode, modeAt: S.modeAt });
     bridge.syncMode(S.mode);
     applyModeUI();
     S.local = localState(S.last);
@@ -1559,7 +1590,9 @@
     var btn = e.target.closest('.chip');
     if (!btn) return;
     S.mode = btn.getAttribute('data-mode');
-    bridge.setConfig({ mode: S.mode });
+    S.modeAt = Date.now();
+    S.modeDirty = true;
+    bridge.setConfig({ mode: S.mode, modeAt: S.modeAt });
     bridge.syncMode(S.mode);
     applyModeUI();
     S.local = localState(S.last);
@@ -1570,8 +1603,10 @@
   /* 状态签名 */
   function saveNote() {
     S.note = $('noteInput').value.trim().slice(0, 24);
+    S.noteAt = Date.now();
+    S.noteDirty = true;
     $('noteInput').value = S.note;
-    bridge.setConfig({ note: S.note });
+    bridge.setConfig({ note: S.note, noteAt: S.noteAt });
     beat(S.last);
     showBubble(S.note ? '签名已更新：' + S.note : '已清空状态签名', '', 2000);
   }
@@ -1676,7 +1711,15 @@
     }
     S.id = S.config.id;
     S.mode = S.config.mode || 'auto';
+    S.modeAt = Number(S.config.modeAt) || 0;
+    if (!S.modeAt && S.mode !== 'auto') {
+      // 旧配置没有时间戳：把手动状态当作刚设置过，避免升级后被当成 auto
+      S.modeAt = Date.now();
+      bridge.setConfig({ modeAt: S.modeAt });
+    }
     S.note = S.config.note || '';
+    S.noteAt = Number(S.config.noteAt) || 0;
+    S.noteDirty = false;
     applySkin(S.config.pet || 'mochi');
     S.petChangedAt = Number(S.config.petChangedAt) || 0;
     applyScale(S.config.scale || 1);
