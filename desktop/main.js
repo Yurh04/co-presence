@@ -2,13 +2,15 @@
 
 const {
   app, BrowserWindow, ipcMain, screen, powerMonitor,
-  shell, systemPreferences, Tray, Menu, nativeImage
+  shell, systemPreferences, Tray, Menu, nativeImage, Notification
 } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 
 const COMPACT = { width: 204, height: 224 };
 const EXPANDED = { width: 356, height: 526 };
+const SEDENTARY_REMIND_INTERVAL_MS = 30 * 60 * 1000;
+const SEDENTARY_BREAK_IDLE_SECONDS = 180;
 
 // macOS transparent frameless window triggers GPU process crash (exit_code=15)
 app.disableHardwareAcceleration();
@@ -23,6 +25,8 @@ const hook = { active: false, error: '' };
 let clickThrough = false;
 let alwaysOnTop = true;
 let currentMode = 'auto';
+let sedentaryStartedAt = 0;
+let nextSedentaryReminderAt = 0;
 
 function todayKey() {
   const d = new Date();
@@ -111,6 +115,49 @@ function startInputHook() {
     hook.error = '';
   } catch (err) {
     hook.error = String((err && err.message) || err || 'unavailable');
+  }
+}
+
+function maybeNotifySedentary(now, isBreak) {
+  if (isBreak) {
+    sedentaryStartedAt = 0;
+    nextSedentaryReminderAt = 0;
+    return;
+  }
+
+  if (!sedentaryStartedAt) {
+    sedentaryStartedAt = now;
+    nextSedentaryReminderAt = now + SEDENTARY_REMIND_INTERVAL_MS;
+    return;
+  }
+
+  if (now < nextSedentaryReminderAt) return;
+
+  const message = '你已连续久坐 30 分钟，起来活动一下吧。';
+  if (Notification.isSupported()) {
+    try {
+      const notice = new Notification({
+        title: '同频桌宠 · 久坐提醒',
+        body: message,
+        silent: true
+      });
+      notice.show();
+    } catch (err) {
+      // 通知失败时继续走 UI 提示兜底
+    }
+  }
+
+  if (win && !win.isDestroyed() && !win.webContents.isDestroyed()) {
+    win.webContents.send('pet:sedentary-reminder', {
+      message,
+      minutes: 30,
+      startedAt: sedentaryStartedAt,
+      remindAt: now
+    });
+  }
+
+  while (nextSedentaryReminderAt <= now) {
+    nextSedentaryReminderAt += SEDENTARY_REMIND_INTERVAL_MS;
   }
 }
 
@@ -275,6 +322,9 @@ function startSampler() {
     const rawKeys = stats.keys;
     const rawMoves = stats.moves > 0 ? stats.moves : (inferredActive ? 10 : 0);
 
+    const isBreak = idleSeconds >= SEDENTARY_BREAK_IDLE_SECONDS;
+    maybeNotifySedentary(now, isBreak);
+
     recent.push({ at: now, keys: rawKeys, moves: rawMoves });
     while (recent.length && now - recent[0].at > 2500) recent.shift();
     let keys2s = 0;
@@ -319,11 +369,20 @@ function bindPower() {
   const notify = (state) => {
     if (win && !win.isDestroyed()) win.webContents.send('pet:power', state);
   };
-  powerMonitor.on('suspend', () => notify('sleep'));
+  powerMonitor.on('suspend', () => {
+    maybeNotifySedentary(Date.now(), true);
+    notify('sleep');
+  });
   powerMonitor.on('resume', () => notify('awake'));
-  powerMonitor.on('lock-screen', () => notify('locked'));
+  powerMonitor.on('lock-screen', () => {
+    maybeNotifySedentary(Date.now(), true);
+    notify('locked');
+  });
   powerMonitor.on('unlock-screen', () => notify('unlocked'));
-  powerMonitor.on('shutdown', () => notify('shutdown'));
+  powerMonitor.on('shutdown', () => {
+    maybeNotifySedentary(Date.now(), true);
+    notify('shutdown');
+  });
 }
 
 function bindIpc() {

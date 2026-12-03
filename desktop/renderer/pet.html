@@ -1380,6 +1380,12 @@
     else showBubble('已恢复鼠标交互', '', 2000);
   });
 
+  bridge.onSedentaryReminder(function (payload) {
+    var msg = (payload && payload.message) || '你已连续久坐 30 分钟，起来活动一下吧。';
+    showBubble(msg, 'focus', 5200);
+    playChime();
+  });
+
   /* ---------- 交互 ---------- */
   function togglePanel(open) {
     S.expanded = typeof open === 'boolean' ? open : !S.expanded;
