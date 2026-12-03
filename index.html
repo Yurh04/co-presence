@@ -509,6 +509,8 @@
     id: sessionStorage.getItem('cp_id') || '',
     name: localStorage.getItem('cp_name') || '',
     pet: localStorage.getItem('cp_pet') || 'mochi',
+    petAt: Number(localStorage.getItem('cp_pet_at')) || 0,
+    petDirty: false,
     note: localStorage.getItem('cp_note') || '',
     room: readRoom(),
     mode: 'auto',
@@ -689,11 +691,13 @@
     beating = true;
     var typing = S.typing;
     S.typing = 0;
+    var sentPet = S.pet;
     post('/api/heartbeat', {
       room: S.room,
       id: S.id,
       name: S.name,
       pet: S.pet,
+      petChangedAt: S.petAt,
       note: S.note,
       mode: S.mode,
       signals: {
@@ -712,6 +716,15 @@
       S.focusTotal = data.focusTotal || (25 * 60 * 1000);
       S.focusBy = data.focusBy || '';
       S.members.forEach(function (m) {
+        // 形象由服务端权威同步——桌宠端改了网页跟着变（本地刚点选时除外，等下一次心跳收敛）
+        if (sentPet === S.pet) S.petDirty = false;
+        if (m.id === S.id && m.pet && m.pet !== S.pet && !S.petDirty) {
+          S.pet = m.pet;
+          localStorage.setItem('cp_pet', S.pet);
+          Array.prototype.forEach.call(document.querySelectorAll('#pets .chip'), function (c) {
+            c.classList.toggle('on', c.getAttribute('data-pet') === S.pet);
+          });
+        }
         var arr = S.history[m.id] || [];
         arr.push(clamp(m.activity || 0, 0, 1));
         if (arr.length > 16) arr.shift();
@@ -877,7 +890,10 @@
     var btn = e.target.closest('.chip');
     if (!btn) return;
     S.pet = btn.getAttribute('data-pet');
+    S.petAt = Date.now();
+    S.petDirty = true;
     localStorage.setItem('cp_pet', S.pet);
+    localStorage.setItem('cp_pet_at', String(S.petAt));
     Array.prototype.forEach.call(this.querySelectorAll('.chip'), function (c) {
       c.classList.toggle('on', c === btn);
     });

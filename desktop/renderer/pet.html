@@ -664,21 +664,28 @@
         <!-- ================= 机械键盘 + 鼠标与连接手臂（同时出现） ================= -->
         <g class="kb-group">
           <!-- 左侧：机械键盘 -->
-          <rect x="24" y="148" width="92" height="22" rx="5.5" fill="url(#kbGrad)" stroke="rgba(120,210,255,.38)" stroke-width="1.2"/>
+          <rect x="24" y="148" width="92" height="25" rx="5.5" fill="url(#kbGrad)" stroke="rgba(120,210,255,.38)" stroke-width="1.2"/>
           <g>
-            <rect class="key" x="29" y="152" width="10" height="6" rx="1.5" fill="#2e4a75"/>
-            <rect class="key" x="41" y="152" width="10" height="6" rx="1.5" fill="#2e4a75"/>
-            <rect class="key" x="53" y="152" width="10" height="6" rx="1.5" fill="#2e4a75"/>
-            <rect class="key" x="65" y="152" width="10" height="6" rx="1.5" fill="#2e4a75"/>
-            <rect class="key" x="77" y="152" width="10" height="6" rx="1.5" fill="#2e4a75"/>
-            <rect class="key" x="89" y="152" width="10" height="6" rx="1.5" fill="#2e4a75"/>
-            <rect class="key" x="101" y="152" width="10" height="6" rx="1.5" fill="#2e4a75"/>
+            <rect class="key" x="29" y="151" width="10" height="5.5" rx="1.5" fill="#2e4a75"/>
+            <rect class="key" x="41" y="151" width="10" height="5.5" rx="1.5" fill="#2e4a75"/>
+            <rect class="key" x="53" y="151" width="10" height="5.5" rx="1.5" fill="#2e4a75"/>
+            <rect class="key" x="65" y="151" width="10" height="5.5" rx="1.5" fill="#2e4a75"/>
+            <rect class="key" x="77" y="151" width="10" height="5.5" rx="1.5" fill="#2e4a75"/>
+            <rect class="key" x="89" y="151" width="10" height="5.5" rx="1.5" fill="#2e4a75"/>
+            <rect class="key" x="101" y="151" width="10" height="5.5" rx="1.5" fill="#2e4a75"/>
 
-            <rect class="key" x="29" y="160" width="13" height="6" rx="1.5" fill="#2e4a75"/>
-            <rect class="key" x="44" y="160" width="10" height="6" rx="1.5" fill="#2e4a75"/>
-            <rect class="key" x="56" y="160" width="28" height="6" rx="1.5" fill="#355584"/>
-            <rect class="key" x="86" y="160" width="10" height="6" rx="1.5" fill="#2e4a75"/>
-            <rect class="key" x="98" y="160" width="13" height="6" rx="1.5" fill="#2e4a75"/>
+            <rect class="key" x="29" y="158.5" width="13" height="5.5" rx="1.5" fill="#2e4a75"/>
+            <rect class="key" x="44" y="158.5" width="10" height="5.5" rx="1.5" fill="#2e4a75"/>
+            <rect class="key" x="56" y="158.5" width="28" height="5.5" rx="1.5" fill="#355584"/>
+            <rect class="key" x="86" y="158.5" width="10" height="5.5" rx="1.5" fill="#2e4a75"/>
+            <rect class="key" x="98" y="158.5" width="13" height="5.5" rx="1.5" fill="#2e4a75"/>
+
+            <rect class="key" x="29" y="166" width="9" height="5.5" rx="1.5" fill="#2e4a75"/>
+            <rect class="key" x="40" y="166" width="8" height="5.5" rx="1.5" fill="#2e4a75"/>
+            <rect class="key" x="50" y="166" width="26" height="5.5" rx="1.5" fill="#355584"/>
+            <rect class="key" x="78" y="166" width="9" height="5.5" rx="1.5" fill="#2e4a75"/>
+            <rect class="key" x="89" y="166" width="9" height="5.5" rx="1.5" fill="#2e4a75"/>
+            <rect class="key" x="100" y="166" width="11" height="5.5" rx="1.5" fill="#2e4a75"/>
           </g>
 
           <!-- 右侧：鼠标垫微光底托 -->
@@ -854,6 +861,7 @@
     config: {},
     mode: 'auto',
     pet: 'mochi',
+    petChangedAt: 0,
     note: '',
     scale: 1,
     sound: true,
@@ -1050,11 +1058,13 @@
 
   function beat(snap) {
     if (!S.config.room || !S.config.name) return;
+    var sentPet = S.pet;
     post('/api/heartbeat', {
       room: S.config.room,
       id: S.id,
       name: S.config.name,
       pet: S.pet,
+      petChangedAt: S.petChangedAt || 0,
       note: S.note,
       mode: S.mode,
       signals: {
@@ -1087,9 +1097,9 @@
             label: m.status.label,
             idle: m.idleSeconds || 0
           };
-          // 形象由服务端权威同步——网页改了桌宠跟着变
+          // 形象由服务端权威同步——网页改了桌宠跟着变（本地刚点选时除外，等下一次心跳收敛）
           var remotePet = m.pet || 'mochi';
-          if (remotePet !== S.pet) applySkin(remotePet);
+          if (remotePet !== S.pet && sentPet === S.pet) applySkin(remotePet);
         }
         if (m.id !== S.id) S.known[m.id] = { name: m.name, pet: m.pet || 'mochi', at: Date.now() };
         if (m.id === S.id && m.pokes && m.pokes.length) {
@@ -1575,7 +1585,8 @@
     var btn = e.target.closest('.skin-btn');
     if (!btn) return;
     applySkin(btn.getAttribute('data-skin'));
-    bridge.setConfig({ pet: S.pet });
+    S.petChangedAt = Date.now();
+    bridge.setConfig({ pet: S.pet, petChangedAt: S.petChangedAt });
     petHappy();
     beat(S.last);
   });
@@ -1667,6 +1678,7 @@
     S.mode = S.config.mode || 'auto';
     S.note = S.config.note || '';
     applySkin(S.config.pet || 'mochi');
+    S.petChangedAt = Number(S.config.petChangedAt) || 0;
     applyScale(S.config.scale || 1);
     applySound(S.config.sound !== false);
     applySedentary(S.config.sedentaryEnabled !== false, S.config.sedentaryMinutes);

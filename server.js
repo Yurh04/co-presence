@@ -43,12 +43,13 @@ function deriveStatus(member) {
     return { key: member.mode, label: MODE_LABEL[member.mode] };
   }
   if (!s.visible) return { key: 'away', label: '离开' };
-  const presence = member.presence || {};
-  if (presence.state === 'away') return { key: 'away', label: '离开' };
-  if (presence.state === 'idle') return { key: 'idle', label: '挂着' };
+  // 活动信号优先于迟滞状态：恢复输入要立即显示 busy/active，不等 4s 恢复去抖
   if (keys >= 15) return { key: 'busy', label: '疯狂输出' };
   if (keys >= 4) return { key: 'active', label: '正在输入' };
   if (moves >= 20) return { key: 'active', label: '正在操作' };
+  const presence = member.presence || {};
+  if (presence.state === 'away') return { key: 'away', label: '离开' };
+  if (presence.state === 'idle') return { key: 'idle', label: '挂着' };
   return { key: 'online', label: '在线' };
 }
 
@@ -284,19 +285,21 @@ const server = http.createServer(async (req, res) => {
       const presence = updatePresence(prev && prev.presence, merged.signals, now);
       const daily = sanitizeDaily(body.daily);
 
-      // Pet 合并：桌宠心跳带的默认 mochi 不覆盖网页/另一端显式设的非默认 pet
-      // （否则桌宠每 2s 心跳都会把网页选的 ghost 抹回 mochi）
+      // Pet 合并：以最近一次「显式更换」为准（petChangedAt 为客户端本地更换皮肤的时间戳，
+      // 未主动换过皮肤的端恒为 0，如桌宠的默认 mochi）。这样默认值不会覆盖另一端的选择，
+      // 而显式换回 mochi（星露团子）也会因时间戳更新而生效。
       const incomingPet = VALID_PETS.has(body.pet) ? body.pet : null;
       const prevPet = prev && prev.pet;
-      let pet;
-      if (incomingPet === 'mochi' && prevPet && prevPet !== 'mochi') {
-        // 只上报了默认 mochi，沿用之前的非默认 pet
-        pet = prevPet;
-      } else if (incomingPet) {
-        // 显式上报了非默认 pet（或确实要改回 mochi），采用
+      const prevChangedAt = (prev && prev.petChangedAt) || 0;
+      const incomingChangedAt = Math.max(0, Math.round(Number(body.petChangedAt) || 0));
+      let pet = prevPet || incomingPet || 'mochi';
+      let petChangedAt = prevChangedAt;
+      if (incomingPet && (!prevPet || incomingChangedAt > prevChangedAt)) {
         pet = incomingPet;
-      } else {
-        pet = prevPet || 'mochi';
+        petChangedAt = incomingChangedAt;
+      } else if (incomingPet && incomingChangedAt > 0 && incomingChangedAt === prevChangedAt && incomingPet !== prevPet) {
+        // 显式更换且时间戳相同（时钟巧合）时后来者生效
+        pet = incomingPet;
       }
 
       const note = typeof body.note === 'string' ? body.note.trim().slice(0, 24) : (prev && prev.note) || '';
@@ -305,6 +308,7 @@ const server = http.createServer(async (req, res) => {
         id,
         name,
         pet,
+        petChangedAt,
         note,
         mode: merged.mode,
         signals: merged.signals,
