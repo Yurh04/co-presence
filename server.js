@@ -99,13 +99,7 @@ function canonicalId(code, name) {
 /** 合并网页端与桌面端上报的信号，两端同时在线时只保留一张卡片 */
 function mergeSignals(prev, incoming, source, now, mode, modeAt) {
   const sources = prev && prev.sources ? Object.assign({}, prev.sources) : {};
-  sources[source] = {
-    signals: incoming || {},
-    mode: mode || 'auto',
-    // 显式改状态的时间（0 = 从未手动改过）。心跳重复上报不会刷新它
-    modeAt: Math.max(0, Math.round(Number(modeAt) || 0)),
-    at: now,
-  };
+  sources[source] = { signals: incoming || {}, at: now };
   for (const key of Object.keys(sources)) {
     if (now - sources[key].at > MEMBER_TTL) delete sources[key];
   }
@@ -113,28 +107,29 @@ function mergeSignals(prev, incoming, source, now, mode, modeAt) {
   let keys = 0;
   let moves = 0;
   let visible = false;
-  let mergedMode = 'auto';
-  // 按「最后一次显式改状态」决定胜出方，而不是按心跳时间，
-  // 否则桌宠每秒心跳会把网页刚点的状态立刻盖回去
-  let bestModeAt = 0;
-  let bestSeenAt = -1;
   for (const item of Object.values(sources)) {
     const s = item.signals || {};
     idle = Math.min(idle, Number(s.idleSeconds) || 0);
     keys = Math.max(keys, Number(s.keys) || Number(s.typing) || 0);
     moves = Math.max(moves, Number(s.moves) || 0);
     if (s.visible !== false) visible = true;
-    if (item.modeAt > 0 && (item.modeAt > bestModeAt || (item.modeAt === bestModeAt && item.at > bestSeenAt))) {
-      mergedMode = item.mode;
-      bestModeAt = item.modeAt;
-      bestSeenAt = item.at;
-    }
+  }
+  // 手动状态挂在这个人身上，只认「最后一次显式修改」的时间戳。
+  // 心跳重复上报不会刷新时间戳，所以另一端的心跳不会把新状态盖掉；
+  // 同一个人开多个标签页时也是后改的胜出。
+  let mergedMode = (prev && prev.mode) || 'auto';
+  let mergedModeAt = (prev && prev.modeAt) || 0;
+  const incomingModeAt = Math.max(0, Math.round(Number(modeAt) || 0));
+  if (incomingModeAt > mergedModeAt) {
+    mergedMode = mode || 'auto';
+    mergedModeAt = incomingModeAt;
   }
   if (!Number.isFinite(idle)) idle = 0;
   return {
     signals: { idleSeconds: idle, keys, moves, visible, source },
     sources,
     mode: mergedMode,
+    modeAt: mergedModeAt,
     via: sources.desktop ? 'desktop' : 'web'
   };
 }
@@ -332,6 +327,7 @@ const server = http.createServer(async (req, res) => {
         note,
         noteAt,
         mode: merged.mode,
+        modeAt: merged.modeAt,
         signals: merged.signals,
         sources: merged.sources,
         presence,

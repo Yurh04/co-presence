@@ -515,7 +515,7 @@
     noteAt: Number(localStorage.getItem('cp_note_at')) || 0,
     noteDirty: false,
     room: readRoom(),
-    mode: 'auto',
+    mode: localStorage.getItem('cp_mode') || 'auto',
     modeAt: Number(localStorage.getItem('cp_mode_at')) || 0,
     modeDirty: false,
     lastInput: Date.now(),
@@ -736,6 +736,7 @@
           if (m.mode === S.mode) S.modeDirty = false;
           else if (!S.modeDirty) {
             S.mode = m.mode;
+            localStorage.setItem('cp_mode', S.mode);
             Array.prototype.forEach.call(document.querySelectorAll('#modes .chip'), function (c) {
               c.classList.toggle('on', c.getAttribute('data-mode') === S.mode);
             });
@@ -906,6 +907,7 @@
     S.mode = btn.getAttribute('data-mode');
     S.modeAt = Date.now();
     S.modeDirty = true;
+    localStorage.setItem('cp_mode', S.mode);
     localStorage.setItem('cp_mode_at', String(S.modeAt));
     Array.prototype.forEach.call(this.querySelectorAll('.chip'), function (c) {
       c.classList.toggle('on', c === btn);
