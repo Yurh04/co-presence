@@ -314,7 +314,7 @@ const server = http.createServer(async (req, res) => {
       const incomingNoteAt = Math.max(0, Math.round(Number(body.noteAt) || 0));
       let note = (prev && prev.note) || '';
       let noteAt = (prev && prev.noteAt) || 0;
-      if (incomingNote !== null && (!prev || incomingNoteAt > noteAt)) {
+      if (incomingNote !== null && (!prev || incomingNoteAt > noteAt || (incomingNoteAt === noteAt && !note && incomingNote))) {
         note = incomingNote;
         noteAt = incomingNoteAt || noteAt;
       }
