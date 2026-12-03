@@ -108,7 +108,7 @@
   .pet .eye-happy,.pet .eye-sleep,.pet .eye-star{display:none}
   .pet .mouth-smile{display:block}
   .pet .mouth-open,.pet .mouth-cat{display:none}
-  .pet .acc-glasses,.pet .acc-headset,.pet .acc-shades,.pet .acc-coffee,.pet .acc-blanket,.pet .acc-sparks,.pet .acc-notes,.pet .acc-wave{
+  .pet .acc-glasses,.pet .acc-headset,.pet .acc-shades,.pet .acc-coffee,.pet .acc-blanket,.pet .acc-sparks,.pet .acc-notes,.pet .acc-wave,.pet .acc-flames{
     opacity:0;transition:opacity .25s ease;pointer-events:none;
   }
   .pet .kb-group{transition:opacity .3s ease, transform .3s ease}
@@ -165,6 +165,15 @@
   .pet[data-state="busy"] .mouth-smile{display:none}
   .pet[data-state="busy"] .mouth-open{display:block}
   .pet[data-state="busy"] .acc-sparks{opacity:1}
+  /* 疯狂输出强化：底部光晕脉动 + 两侧冒火抖动 */
+  @keyframes glow-pulse{0%,100%{opacity:.48}50%{opacity:.9}}
+  @keyframes flame-flick{0%,100%{transform:scaleY(1) translateY(0)}50%{transform:scaleY(1.3) translateY(-1.6px) scaleX(.88)}}
+  .pet[data-state="busy"] .ground{animation:glow-pulse .9s ease-in-out infinite}
+  .pet[data-state="busy"] .acc-flames{opacity:1}
+  .pet[data-state="busy"] .flame{transform-box:fill-box;transform-origin:50% 100%;animation:flame-flick .3s ease-in-out infinite}
+  .pet[data-state="busy"] .flame.f2{animation-delay:.07s}
+  .pet[data-state="busy"] .flame.f3{animation-delay:.14s}
+  .pet[data-state="busy"] .flame.f4{animation-delay:.21s}
 
   .pet[data-state="focus"]{--glow:rgba(139,92,246,.68)}
   .pet[data-state="focus"] .body-g{animation:breathe 4.4s ease-in-out infinite}
@@ -393,7 +402,7 @@
   <div class="particles" id="particles"></div>
 
   <div class="pet-wrap" id="petWrap">
-    <div class="pet" id="pet" data-pet="mochi" data-state="online" title="拖拽移动 · 双击摸摸头 · 单击展开">
+    <div class="pet" id="pet" data-pet="mochi" data-state="online" title="拖拽移动 · 单击互动 · 双击摸摸头">
       <svg class="art" viewBox="14 16 152 162" xmlns="http://www.w3.org/2000/svg">
         <defs>
           <!-- 星露团子渐变 -->
@@ -653,6 +662,13 @@
           <circle cx="30" cy="54" r="2.5" fill="#ffc75c"/>
           <circle cx="150" cy="54" r="2.5" fill="#3fe0ff"/>
         </g>
+        <!-- 8. 疯狂输出冒火 -->
+        <g class="acc-flames">
+          <path class="flame f1" d="M 26 92 Q 21 82 26 74 Q 31 82 26 92 Z" fill="#ffc75c"/>
+          <path class="flame f2" d="M 154 92 Q 159 82 154 74 Q 149 82 154 92 Z" fill="#ff8f5c"/>
+          <path class="flame f3" d="M 36 100 Q 32.5 93 36 87 Q 39.5 93 36 100 Z" fill="#ff6b57"/>
+          <path class="flame f4" d="M 144 100 Q 147.5 93 144 87 Q 140.5 93 144 100 Z" fill="#ffd75c"/>
+        </g>
         <!-- 7. 离开小被子 -->
         <g class="acc-blanket">
           <path d="M 46 116 Q 90 105 134 116 L 138 156 Q 90 164 42 156 Z" fill="url(#blanketGrad)" opacity=".92" stroke="#93c5fd" stroke-width="1.5"/>
@@ -856,6 +872,22 @@
   var MODE_TEXT = { auto: '自动', focus: '专注中', meeting: '开会中', break: '摸鱼中' };
   var PET_EMOJI = { mochi: '🐱', shiba: '🐶', ghost: '👻' };
 
+  /* ---------- 情境短句池 ---------- */
+  var STATE_BUBBLES = {
+    online: ['在呢~ 有事叫我', '发呆充电中…', '坐在这里等你', '敲敲键盘我就精神了'],
+    active: ['敲敲敲，思路来了', '手感不错，继续！', '手指在跳舞~', '别急，正在码字'],
+    busy: ['冲冲冲！！', '灵感爆发中，别挡我', '飞速输出，火星四溅', '键盘要冒烟啦！'],
+    focus: ['专注模式，勿扰~', '深呼吸，进入状态', '一口气搞定它'],
+    meeting: ['开会中，认真听', '在会上记笔记…'],
+    break: ['摸鱼快乐~', '喝口水，歇一会儿', '偷得浮生半日闲'],
+    idle: ['zZZ… 小睡一下', '挂着挂着我睡着了', '…（梦到在敲代码）'],
+    away: ['走开了一下，马上回来', '离开座位啦~']
+  };
+  var REACT_BUBBLES = ['戳我干嘛~', '嘿嘿，痒痒的', '又要贴贴吗？', '今天也加油鸭！', '别戳啦，要化了', '有什么吩咐？', '咕噜咕噜~', '哼哼，我在认真工作哦', '你也在摸鱼吗？', '一起同频吧！'];
+  var MORNING_BUBBLES = ['早上好！新的一天元气满满~', '早呀，今天也一起加油！', '早安！先喝口水清醒一下'];
+  var STATE_BUBBLE_GAP = 60000;
+  var REACT_THROTTLE_MS = 1600;
+
   var S = {
     id: '',
     config: {},
@@ -884,7 +916,13 @@
     expanded: false,
     hookActive: false,
     quietSamples: 0,
-    tickAt: Date.now()
+    tickAt: Date.now(),
+    stateVisual: null,
+    stateBubbleAt: {},
+    lastBubbleText: '',
+    reactAt: 0,
+    greetDay: '',
+    activitySig: ''
   };
 
   function $(id) { return document.getElementById(id); }
@@ -938,14 +976,95 @@
 
   /* ---------- 气泡与粒子特效 ---------- */
   var bubbleTimer = null;
+  var steadyText = '';
   function showBubble(text, kind, duration) {
     var el = $('bubble');
     el.textContent = text;
     el.className = 'bubble on' + (kind ? ' ' + kind : '');
     clearTimeout(bubbleTimer);
     bubbleTimer = setTimeout(function () {
-      el.classList.remove('on');
+      if (steadyText) {
+        // 常驻气泡（专注倒计时）在临时气泡结束后恢复
+        el.textContent = steadyText;
+        el.className = 'bubble on focus';
+      } else {
+        el.classList.remove('on');
+      }
     }, duration || 3000);
+  }
+
+  function setSteadyBubble(text) {
+    steadyText = text || '';
+    var el = $('bubble');
+    clearTimeout(bubbleTimer);
+    if (steadyText) {
+      el.textContent = steadyText;
+      el.className = 'bubble on focus';
+    } else {
+      el.classList.remove('on');
+    }
+  }
+
+  /* 专注倒计时气泡常驻：房间专注计时显示剩余时间，手动专注模式显示常驻文案 */
+  function updateFocusBubble() {
+    var left = S.focusEnd - Date.now();
+    var txt = null;
+    if (left > 0) {
+      txt = '专注中 ' + pad2(Math.floor(left / 60000)) + ':' + pad2(Math.floor((left % 60000) / 1000));
+    } else if (S.mode === 'focus') {
+      txt = '专注中 ✊';
+    }
+    if ((txt || '') !== steadyText) setSteadyBubble(txt);
+  }
+
+  function pickFrom(pool) {
+    if (!pool || !pool.length) return '';
+    var idx = Math.floor(Math.random() * pool.length);
+    var txt = pool[idx];
+    if (pool.length > 1 && txt === S.lastBubbleText) txt = pool[(idx + 1) % pool.length];
+    return txt;
+  }
+
+  function sayText(txt, duration) {
+    if (!txt) return;
+    S.lastBubbleText = txt;
+    showBubble(txt, '', duration || 2600);
+  }
+
+  /* ---------- 情境气泡：状态切换冒一句，同状态 60 秒内不重复 ---------- */
+  function sayState(visual) {
+    var now = Date.now();
+    if (now - (S.stateBubbleAt[visual] || 0) < STATE_BUBBLE_GAP) return;
+    S.stateBubbleAt[visual] = now;
+    sayText(pickFrom(STATE_BUBBLES[visual]));
+  }
+
+  function isAwakeVisual(v) {
+    return v === 'online' || v === 'active' || v === 'busy' || v === 'focus' || v === 'meeting';
+  }
+
+  function onVisualChange(prev, next) {
+    if (!prev || prev === next) return;
+    var hour = new Date().getHours();
+    var today = new Date().toDateString();
+    // 早上 7-11 点，当天第一次从离开/挂着恢复活跃时打招呼
+    if (isAwakeVisual(next) && (prev === 'away' || prev === 'idle') && hour >= 7 && hour < 11 && S.greetDay !== today) {
+      S.greetDay = today;
+      sayText(pickFrom(MORNING_BUBBLES), 3200);
+      return;
+    }
+    sayState(next);
+  }
+
+  /* ---------- 久坐提醒自适应：向主进程同步忙碌/专注状态 ---------- */
+  function pushActivity() {
+    var focusActive = S.focusEnd - Date.now() > 0;
+    var st = currentState();
+    var busy = !!(st && st.visual === 'busy');
+    var sig = (S.mode !== 'auto' ? S.mode : '-') + '|' + (busy ? 'b' : '') + (focusActive ? 'f' : '');
+    if (sig === S.activitySig) return;
+    S.activitySig = sig;
+    bridge.syncActivity({ busy: busy, focusActive: focusActive });
   }
 
   function spawnParticles(chars, color) {
@@ -999,9 +1118,12 @@
 
   function applyState(st) {
     if (!st) return;
+    onVisualChange(S.stateVisual, st.visual);
+    S.stateVisual = st.visual;
     $('pet').setAttribute('data-state', st.visual);
     var sub = st.idle > 4 && S.mode === 'auto' ? '空闲 ' + fmtIdle(st.idle) : '';
     setCaption(st.label, COLORS[st.visual] || '#7fe7c4', sub);
+    pushActivity();
   }
 
   function currentState() {
@@ -1187,6 +1309,7 @@
     var capF = $('capFocus');
     capF.classList.toggle('on', active);
     $('qFocus').classList.toggle('on', active);
+    updateFocusBubble();
 
     if (active) {
       var txt = pad2(Math.floor(left / 60000)) + ':' + pad2(Math.floor((left % 60000) / 1000));
@@ -1451,6 +1574,7 @@
     S.local = localState(S.last);
     S.selfStatus = null;
     applyState(S.local);
+    updateFocusBubble();
     beat(S.last);
   });
 
@@ -1526,6 +1650,14 @@
     if (drag.moved) bridge.dragMove(dx, dy);
   });
 
+  function petBounce() {
+    var pet = $('pet');
+    pet.classList.remove('poked');
+    void pet.offsetWidth;
+    pet.classList.add('poked');
+    setTimeout(function () { pet.classList.remove('poked'); }, 600);
+  }
+
   function endDrag() {
     if (!drag.active) return;
     drag.active = false;
@@ -1533,14 +1665,20 @@
     bridge.dragEnd();
     if (!drag.moved && drag.onPet) {
       if (clickTimer) {
+        // 双击：摸摸头
         clearTimeout(clickTimer);
         clickTimer = null;
         petHappy();
         showBubble('贴贴~ 今天也要元气满满！', '', 2200);
       } else {
+        // 单击：随机反应气泡（带节流）
         clickTimer = setTimeout(function () {
           clickTimer = null;
-          togglePanel();
+          var now = Date.now();
+          if (now - S.reactAt < REACT_THROTTLE_MS) return;
+          S.reactAt = now;
+          petBounce();
+          sayText(pickFrom(REACT_BUBBLES), 2200);
         }, 230);
       }
     }
@@ -1566,6 +1704,7 @@
     applyModeUI();
     S.local = localState(S.last);
     applyState(S.local);
+    updateFocusBubble();
     beat(S.last);
     showBubble('状态切换为：' + MODE_TEXT[S.mode], '', 1800);
   });
@@ -1597,6 +1736,7 @@
     applyModeUI();
     S.local = localState(S.last);
     applyState(S.local);
+    updateFocusBubble();
     beat(S.last);
   });
 

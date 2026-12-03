@@ -16,6 +16,7 @@ contextBridge.exposeInMainWorld('petBridge', {
   getDailyStats: () => ipcRenderer.invoke('pet:stats:get'),
   addFocusMinutes: (minutes) => ipcRenderer.invoke('pet:stats:add-focus', minutes),
   syncMode: (mode) => ipcRenderer.send('pet:mode-sync', mode),
+  syncActivity: (st) => ipcRenderer.send('pet:activity-sync', st || {}),
   setIgnoreMouse: (ignore) => ipcRenderer.send('pet:ignore-mouse', !!ignore),
   openAccessibility: () => ipcRenderer.send('pet:open-accessibility'),
   openExternal: (url) => ipcRenderer.send('pet:open-external', url),

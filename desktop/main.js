@@ -26,6 +26,9 @@ let alwaysOnTop = true;
 let currentMode = 'auto';
 let sedentaryStartedAt = 0;
 let nextSedentaryReminderAt = 0;
+let sedentaryBusyPostponed = false;
+let petActivity = { busy: false, focusActive: false };
+const SEDENTARY_BUSY_POSTPONE_MS = 5 * 60 * 1000;
 
 function todayKey() {
   const d = new Date();
@@ -125,11 +128,21 @@ function sedentarySettings() {
   };
 }
 
+function isQuietActivity() {
+  // 专注计时或手动专注/开会/摸鱼期间不打扰
+  return petActivity.focusActive
+    || currentMode === 'focus'
+    || currentMode === 'meeting'
+    || currentMode === 'break';
+}
+
 function maybeNotifySedentary(now, isBreak) {
   const settings = sedentarySettings();
-  if (isBreak || !settings.enabled) {
+  if (isBreak || !settings.enabled || isQuietActivity()) {
+    // 安静期不打扰，状态结束后从当下重新起算
     sedentaryStartedAt = 0;
     nextSedentaryReminderAt = 0;
+    sedentaryBusyPostponed = false;
     return;
   }
 
@@ -138,12 +151,25 @@ function maybeNotifySedentary(now, isBreak) {
   if (!sedentaryStartedAt) {
     sedentaryStartedAt = now;
     nextSedentaryReminderAt = now + intervalMs;
+    sedentaryBusyPostponed = false;
     return;
   }
 
   if (now < nextSedentaryReminderAt) return;
 
-  const message = `你已连续久坐 ${settings.minutes} 分钟，起来活动一下吧。`;
+  // 疯狂输出时顺延：最多再等 5 分钟，之后即使还在输出也提醒
+  if (petActivity.busy && !sedentaryBusyPostponed) {
+    sedentaryBusyPostponed = true;
+    nextSedentaryReminderAt = now + SEDENTARY_BUSY_POSTPONE_MS;
+    return;
+  }
+  sedentaryBusyPostponed = false;
+
+  const hour = new Date(now).getHours();
+  const night = hour >= 23 || hour < 7;
+  const message = night
+    ? '夜深了，也坐了好久了，早点休息吧 🌙'
+    : `你已连续久坐 ${settings.minutes} 分钟，起来活动一下吧。`;
   if (Notification.isSupported()) {
     try {
       const notice = new Notification({
@@ -434,6 +460,13 @@ function bindIpc() {
       currentMode = mode;
       rebuildTrayMenu();
     }
+  });
+
+  // 渲染进程同步实时活动状态（是否疯狂输出/专注计时中），供久坐提醒自适应节奏
+  ipcMain.on('pet:activity-sync', (_event, st) => {
+    st = st && typeof st === 'object' ? st : {};
+    petActivity.busy = !!st.busy;
+    petActivity.focusActive = !!st.focusActive;
   });
 
   ipcMain.on('pet:ignore-mouse', (_event, ignore) => {
