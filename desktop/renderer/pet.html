@@ -344,6 +344,12 @@
   .skin-btn span{font-size:16px}
 
   .row-opt{display:flex;align-items:center;justify-content:space-between;font-size:11px;color:var(--muted)}
+  .row-opt input{
+    width:56px;background:rgba(255,255,255,.05);border:1px solid var(--line);
+    border-radius:7px;padding:3px 6px;color:var(--ink);font-family:inherit;font-size:11px;
+    outline:none;text-align:right;transition:border-color .18s;
+  }
+  .row-opt input:focus{border-color:rgba(63,224,255,.55)}
   .seg{display:flex;gap:4px}
   .seg button{
     border:1px solid var(--line);background:rgba(255,255,255,.03);color:var(--muted);
@@ -789,6 +795,19 @@
         <button data-sound="0">静音</button>
       </div>
     </div>
+
+    <div class="row-opt">
+      <span>久坐提醒</span>
+      <div class="seg" id="sedSeg">
+        <button class="on" data-sed="1">开启</button>
+        <button data-sed="0">关闭</button>
+      </div>
+    </div>
+
+    <div class="row-opt">
+      <span>提醒间隔（分钟）</span>
+      <input id="sedMins" type="number" min="5" max="120" step="5" value="30">
+    </div>
   </div>
 
   <!-- Tab 3: 设置（连接与权限） -->
@@ -838,6 +857,8 @@
     note: '',
     scale: 1,
     sound: true,
+    sedentaryEnabled: true,
+    sedentaryMinutes: 30,
     members: [],
     known: {},
     last: { idleSeconds: 0, keys: 0, moves: 0 },
@@ -863,6 +884,11 @@
     return String(S.config.server || DEFAULT_SERVER).replace(/\/+$/, '');
   }
   function pad2(n) { return n < 10 ? '0' + n : '' + n; }
+  function clampSedMinutes(n) {
+    n = Math.round(Number(n) || 0);
+    if (!n) return 30;
+    return Math.min(120, Math.max(5, n));
+  }
   function fmtIdle(sec) {
     sec = Math.max(0, Math.round(sec));
     if (sec < 60) return sec + 's';
@@ -993,6 +1019,15 @@
     });
   }
 
+  function applySedentary(enabled, minutes) {
+    S.sedentaryEnabled = enabled !== false;
+    S.sedentaryMinutes = clampSedMinutes(minutes);
+    Array.prototype.forEach.call(document.querySelectorAll('#sedSeg button'), function (b) {
+      b.classList.toggle('on', (b.getAttribute('data-sed') === '1') === S.sedentaryEnabled);
+    });
+    $('sedMins').value = S.sedentaryMinutes;
+  }
+
   function applyModeUI() {
     Array.prototype.forEach.call(document.querySelectorAll('#modes .chip'), function (c) {
       c.classList.toggle('on', c.getAttribute('data-mode') === S.mode);
@@ -1028,6 +1063,11 @@
         moves: snap.moves,
         visible: S.power === 'awake',
         source: 'desktop'
+      },
+      daily: {
+        keys: S.daily.keys || 0,
+        moves: S.daily.moves || 0,
+        focusMinutes: S.daily.focusMinutes || 0
       }
     }).then(function (data) {
       S.connected = true;
@@ -1555,6 +1595,22 @@
     if (S.sound) playChime();
   });
 
+  $('sedSeg').addEventListener('click', function (e) {
+    var btn = e.target.closest('button');
+    if (!btn) return;
+    applySedentary(btn.getAttribute('data-sed') === '1', S.sedentaryMinutes);
+    bridge.setConfig({ sedentaryEnabled: S.sedentaryEnabled });
+    showBubble(S.sedentaryEnabled
+      ? '久坐提醒已开启，每 ' + S.sedentaryMinutes + ' 分钟提示'
+      : '久坐提醒已关闭', '', 2200);
+  });
+
+  $('sedMins').addEventListener('change', function () {
+    applySedentary(S.sedentaryEnabled, this.value);
+    bridge.setConfig({ sedentaryMinutes: S.sedentaryMinutes });
+    showBubble('久坐提醒间隔：' + S.sedentaryMinutes + ' 分钟', '', 2200);
+  });
+
   /* 连接设置 */
   $('connect').addEventListener('click', function () {
     var name = $('name').value.trim().slice(0, 12);
@@ -1613,6 +1669,7 @@
     applySkin(S.config.pet || 'mochi');
     applyScale(S.config.scale || 1);
     applySound(S.config.sound !== false);
+    applySedentary(S.config.sedentaryEnabled !== false, S.config.sedentaryMinutes);
     applyModeUI();
     bridge.syncMode(S.mode);
 

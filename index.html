@@ -148,6 +148,12 @@
     border:1px solid rgba(255,255,255,.04);
   }
   .card-note:empty{display:none}
+  .card-daily{
+    margin-top:8px;font-size:11px;color:var(--dim);
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+    font-family:var(--mono);font-variant-numeric:tabular-nums;
+  }
+  .card-daily:empty{display:none}
   .focus-sel{
     padding:7px 9px;border-radius:10px;border:1px solid var(--line);
     background:rgba(255,255,255,.04);color:var(--txt);font-size:12px;font-family:var(--mono);
@@ -529,6 +535,10 @@
     return /[a-z]/i.test(first) ? first.toUpperCase() : first;
   }
   function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+  function fmtNum(n) {
+    n = Math.max(0, Number(n) || 0);
+    return n >= 1000 ? (n / 1000).toFixed(1) + 'k' : String(Math.round(n));
+  }
   function pad2(n) { return n < 10 ? '0' + n : '' + n; }
   function fmtIdle(sec) {
     sec = Math.max(0, Math.round(sec));
@@ -767,6 +777,7 @@
         '<button class="poke" type="button">轻推</button>' +
       '</div>' +
       '<div class="card-note"></div>' +
+      '<div class="card-daily"></div>' +
       '<div class="card-meta"><span class="meta-idle mono"></span><span class="meta-act mono"></span></div>' +
       '<div class="spark"></div>';
     el.querySelector('.poke').addEventListener('click', function () { poke(m.id, m.name); });
@@ -782,6 +793,10 @@
     el.querySelector('.st-txt').textContent = m.status.label;
     el.querySelector('.via-tag').classList.toggle('on', m.via === 'desktop');
     el.querySelector('.card-note').textContent = m.note || '';
+    var daily = m.daily;
+    el.querySelector('.card-daily').textContent = daily
+      ? '今日 ⌨ ' + fmtNum(daily.keys) + ' · 鼠标 ' + fmtNum(daily.moves) + ' · 专注 ' + (daily.focusMinutes || 0) + 'm'
+      : '';
     el.querySelector('.meta-idle').textContent = '空闲 ' + fmtIdle(m.idle);
     el.querySelector('.meta-act').textContent = '活跃 ' + Math.round((m.activity || 0) * 100);
     var spark = el.querySelector('.spark');

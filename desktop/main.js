@@ -9,7 +9,6 @@ const fs = require('node:fs');
 
 const COMPACT = { width: 204, height: 224 };
 const EXPANDED = { width: 356, height: 526 };
-const SEDENTARY_REMIND_INTERVAL_MS = 30 * 60 * 1000;
 const SEDENTARY_BREAK_IDLE_SECONDS = 180;
 
 // macOS transparent frameless window triggers GPU process crash (exit_code=15)
@@ -118,22 +117,33 @@ function startInputHook() {
   }
 }
 
+function sedentarySettings() {
+  const cfg = readConfig();
+  return {
+    enabled: cfg.sedentaryEnabled !== false,
+    minutes: Math.min(120, Math.max(5, Math.round(Number(cfg.sedentaryMinutes) || 30)))
+  };
+}
+
 function maybeNotifySedentary(now, isBreak) {
-  if (isBreak) {
+  const settings = sedentarySettings();
+  if (isBreak || !settings.enabled) {
     sedentaryStartedAt = 0;
     nextSedentaryReminderAt = 0;
     return;
   }
 
+  const intervalMs = settings.minutes * 60 * 1000;
+
   if (!sedentaryStartedAt) {
     sedentaryStartedAt = now;
-    nextSedentaryReminderAt = now + SEDENTARY_REMIND_INTERVAL_MS;
+    nextSedentaryReminderAt = now + intervalMs;
     return;
   }
 
   if (now < nextSedentaryReminderAt) return;
 
-  const message = '你已连续久坐 30 分钟，起来活动一下吧。';
+  const message = `你已连续久坐 ${settings.minutes} 分钟，起来活动一下吧。`;
   if (Notification.isSupported()) {
     try {
       const notice = new Notification({
@@ -150,14 +160,14 @@ function maybeNotifySedentary(now, isBreak) {
   if (win && !win.isDestroyed() && !win.webContents.isDestroyed()) {
     win.webContents.send('pet:sedentary-reminder', {
       message,
-      minutes: 30,
+      minutes: settings.minutes,
       startedAt: sedentaryStartedAt,
       remindAt: now
     });
   }
 
   while (nextSedentaryReminderAt <= now) {
-    nextSedentaryReminderAt += SEDENTARY_REMIND_INTERVAL_MS;
+    nextSedentaryReminderAt += intervalMs;
   }
 }
 
@@ -387,7 +397,15 @@ function bindPower() {
 
 function bindIpc() {
   ipcMain.handle('pet:config:get', () => readConfig());
-  ipcMain.handle('pet:config:set', (_event, patch) => writeConfig(patch));
+  ipcMain.handle('pet:config:set', (_event, patch) => {
+    const next = writeConfig(patch);
+    if (patch && (patch.sedentaryEnabled !== undefined || patch.sedentaryMinutes !== undefined)) {
+      // 久坐设置变更后重新起算计时
+      sedentaryStartedAt = 0;
+      nextSedentaryReminderAt = 0;
+    }
+    return next;
+  });
   ipcMain.handle('pet:stats:get', () => getDailyStats());
   ipcMain.handle('pet:stats:add-focus', (_event, minutes) => {
     const ds = getDailyStats();

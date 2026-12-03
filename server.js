@@ -4,7 +4,7 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const PORT = Number(process.env.PORT || 8000);
+const PORT = Number(process.env.PORT || 18000);
 const HOST = '0.0.0.0';
 const MEMBER_TTL = 25 * 1000;
 const POKE_TTL = 20 * 1000;
@@ -37,15 +37,15 @@ function prune(room) {
 
 function deriveStatus(member) {
   const s = member.signals || {};
-  const idle = Number(s.idleSeconds) || 0;
   const keys = Number(s.keys) || Number(s.typing) || 0;
   const moves = Number(s.moves) || 0;
   if (member.mode && member.mode !== 'auto' && MODE_LABEL[member.mode]) {
     return { key: member.mode, label: MODE_LABEL[member.mode] };
   }
   if (!s.visible) return { key: 'away', label: '离开' };
-  if (idle >= 180) return { key: 'away', label: '离开' };
-  if (idle >= 60) return { key: 'idle', label: '挂着' };
+  const presence = member.presence || {};
+  if (presence.state === 'away') return { key: 'away', label: '离开' };
+  if (presence.state === 'idle') return { key: 'idle', label: '挂着' };
   if (keys >= 15) return { key: 'busy', label: '疯狂输出' };
   if (keys >= 4) return { key: 'active', label: '正在输入' };
   if (moves >= 20) return { key: 'active', label: '正在操作' };
@@ -68,6 +68,7 @@ function snapshot(room, selfId) {
       idle: Math.max(0, Math.round(Number(m.signals.idleSeconds) || 0)),
       activity: Math.min(1, (Number(m.signals.keys) || Number(m.signals.typing) || 0) / 15 + (Number(m.signals.moves) || 0) / 600),
       via: m.via || (m.signals.source === 'desktop' ? 'desktop' : 'web'),
+      daily: m.daily || null,
       onlineSeconds: Math.round((now - m.joinedAt) / 1000),
       pokes: m.id === selfId ? pokes : undefined,
     });
@@ -123,6 +124,64 @@ function mergeSignals(prev, incoming, source, now, mode) {
     sources,
     mode: mergedMode,
     via: sources.desktop ? 'desktop' : 'web'
+  };
+}
+
+/**
+ * 在线/空闲迟滞状态机（服务端统一判定，端侧只上报原始信号）。
+ * 之前的闪烁根因：单阈值 idle>=60 无迟滞，多端心跳相位不同导致临界点样本来回抖动。
+ */
+const PRESENCE = {
+  idleEnterSec: 60,      // 连续无活动满 60s 才允许进入空闲
+  idleExitSec: 30,       // 迟滞带：空闲时长低于 30s（或有输入）才算「有活动」
+  awayEnterSec: 180,
+  awayExitSec: 150,
+  idleDebounceMs: 5000,  // 进入空闲需连续保持无活动
+  activeDebounceMs: 4000 // 恢复在线需连续有活动
+};
+
+function updatePresence(prev, signals, now) {
+  const idle = Number(signals.idleSeconds) || 0;
+  const keys = Number(signals.keys) || Number(signals.typing) || 0;
+  const moves = Number(signals.moves) || 0;
+  const hasActivity = keys > 0 || moves > 0 || idle < PRESENCE.idleExitSec;
+
+  let state = prev && prev.state
+    ? prev.state
+    : idle >= PRESENCE.awayEnterSec ? 'away' : idle >= PRESENCE.idleEnterSec ? 'idle' : 'online';
+  let quietSince = (prev && prev.quietSince) || 0;
+  let activeSince = (prev && prev.activeSince) || 0;
+
+  if (idle >= PRESENCE.idleEnterSec) {
+    if (!quietSince) quietSince = now;
+    if (state === 'online' && now - quietSince >= PRESENCE.idleDebounceMs) state = 'idle';
+  } else {
+    quietSince = 0;
+  }
+
+  if (idle >= PRESENCE.awayEnterSec) {
+    state = 'away';
+    activeSince = 0;
+  } else if (hasActivity && (state !== 'away' || idle < PRESENCE.awayExitSec)) {
+    if (!activeSince) activeSince = now;
+    if (state !== 'online' && now - activeSince >= PRESENCE.activeDebounceMs) {
+      state = 'online';
+      activeSince = 0;
+      quietSince = 0;
+    }
+  } else {
+    activeSince = 0;
+  }
+
+  return { state, quietSince, activeSince };
+}
+
+function sanitizeDaily(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  return {
+    keys: Math.max(0, Math.round(Number(raw.keys) || 0)),
+    moves: Math.max(0, Math.round(Number(raw.moves) || 0)),
+    focusMinutes: Math.max(0, Math.round(Number(raw.focusMinutes) || 0)),
   };
 }
 
@@ -222,6 +281,8 @@ const server = http.createServer(async (req, res) => {
       const source = body.signals && body.signals.source === 'desktop' ? 'desktop' : 'web';
       const mode = typeof body.mode === 'string' ? body.mode : 'auto';
       const merged = mergeSignals(prev, body.signals, source, now, mode);
+      const presence = updatePresence(prev && prev.presence, merged.signals, now);
+      const daily = sanitizeDaily(body.daily);
 
       // Pet 合并：桌宠心跳带的默认 mochi 不覆盖网页/另一端显式设的非默认 pet
       // （否则桌宠每 2s 心跳都会把网页选的 ghost 抹回 mochi）
@@ -248,6 +309,8 @@ const server = http.createServer(async (req, res) => {
         mode: merged.mode,
         signals: merged.signals,
         sources: merged.sources,
+        presence,
+        daily: daily || (prev && prev.daily) || null,
         via: merged.via,
         lastSeen: now,
         joinedAt: prev ? prev.joinedAt : now,
