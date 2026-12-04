@@ -113,6 +113,7 @@
   }
   .pet .kb-group{transition:opacity .3s ease, transform .3s ease}
   .pet .hand-l,.pet .hand-r{transform-box:fill-box;transform-origin:center}
+  .pet .arm-l-rig,.pet .arm-r-rig{transform-box:fill-box;transform-origin:50% 4%}
   .pet .mouse-rig{transform-box:fill-box;transform-origin:center;transition:transform .14s ease-out}
 
   .pet .zzz{
@@ -140,7 +141,8 @@
     100%{transform:scale(1)}
   }
 
-  @keyframes hand-tap{0%,100%{transform:translateY(0)}50%{transform:translateY(3.2px) scale(.97)}}
+  /* 整臂敲击：手臂与爪子同组变换，腕关节始终贴合 */
+  @keyframes arm-tap{0%,100%{transform:translateY(0)}50%{transform:translateY(2.6px)}}
   @keyframes mouse-glide{0%,100%{transform:translate(0,0)}30%{transform:translate(3.5px,-1.5px)}70%{transform:translate(-3px,1.5px)}}
 
   /* 各状态表现 */
@@ -150,15 +152,15 @@
   .pet[data-state="active"]{--glow:rgba(63,224,255,.78);animation:none}
   .pet[data-state="active"] .head-g{animation:type-bob .95s ease-in-out infinite}
   .pet[data-state="active"] .tail-g{animation:tail-wag 1.4s ease-in-out infinite}
-  .pet[data-state="active"] .hand-l{animation:hand-tap .38s ease-in-out infinite}
-  .pet[data-state="active"]:not(.using-mouse) .hand-r{animation:hand-tap .38s ease-in-out .19s infinite}
+  .pet[data-state="active"] .arm-l-rig{animation:arm-tap .38s ease-in-out infinite}
+  .pet[data-state="active"]:not(.using-mouse) .arm-r-rig{animation:arm-tap .38s ease-in-out .19s infinite}
   .pet[data-state="active"].using-mouse .mouse-rig{animation:mouse-glide 1.8s ease-in-out infinite}
 
   .pet[data-state="busy"]{--glow:rgba(139,92,246,.88);animation:none}
   .pet[data-state="busy"] .head-g{animation:type-bob .55s ease-in-out infinite}
   .pet[data-state="busy"] .tail-g{animation:tail-wag .75s ease-in-out infinite}
-  .pet[data-state="busy"] .hand-l{animation:hand-tap .22s ease-in-out infinite}
-  .pet[data-state="busy"]:not(.using-mouse) .hand-r{animation:hand-tap .22s ease-in-out .11s infinite}
+  .pet[data-state="busy"] .arm-l-rig{animation:arm-tap .22s ease-in-out infinite}
+  .pet[data-state="busy"]:not(.using-mouse) .arm-r-rig{animation:arm-tap .22s ease-in-out .11s infinite}
   .pet[data-state="busy"].using-mouse .mouse-rig{animation:mouse-glide .9s ease-in-out infinite}
   .pet[data-state="busy"] .eye-open{display:none}
   .pet[data-state="busy"] .eye-star{display:block}
@@ -716,18 +718,22 @@
             <path d="M 132 166 Q 138 168.5 144 166" fill="none" stroke="#8b5cf6" stroke-width="2" stroke-linecap="round"/>
           </g>
 
-          <!-- 左手臂 + 左小爪（始终在键盘左侧） -->
-          <path class="arm-l" d="M 65 118 Q 57 132 50 146"/>
-          <g class="hand-l">
-            <ellipse class="paw-fill" cx="50" cy="147" rx="9.5" ry="7"/>
-            <circle cx="50" cy="148.5" r="2.8" fill="#ff9ec2" opacity=".78"/>
+          <!-- 左手臂 + 左小爪（同一刚体组，敲击时整臂同动，腕部不脱开） -->
+          <g class="arm-l-rig">
+            <path class="arm-l" d="M 65 118 Q 57 132 50 146"/>
+            <g class="hand-l">
+              <ellipse class="paw-fill" cx="50" cy="147" rx="9.5" ry="7"/>
+              <circle cx="50" cy="148.5" r="2.8" fill="#ff9ec2" opacity=".78"/>
+            </g>
           </g>
 
-          <!-- 右手臂 + 右小爪（默认在键盘右侧，用鼠标时平滑伸向鼠标） -->
-          <path class="arm-r" id="armR" d="M 114 118 Q 112 136 92 146"/>
-          <g class="hand-r" id="handR">
-            <ellipse class="paw-fill" cx="92" cy="147" rx="9.5" ry="7"/>
-            <circle cx="92" cy="148.5" r="2.8" fill="#ff9ec2" opacity=".78"/>
+          <!-- 右手臂 + 右小爪（同一刚体组；默认在键盘右侧，用鼠标时平滑伸向鼠标） -->
+          <g class="arm-r-rig">
+            <path class="arm-r" id="armR" d="M 114 118 Q 112 136 92 146"/>
+            <g class="hand-r" id="handR">
+              <ellipse class="paw-fill" cx="92" cy="147" rx="9.5" ry="7"/>
+              <circle cx="92" cy="148.5" r="2.8" fill="#ff9ec2" opacity=".78"/>
+            </g>
           </g>
         </g>
       </svg>
@@ -1479,6 +1485,8 @@
     if (!on) {
       var rig = $('mouseRig');
       if (rig) rig.style.transform = 'translate(0,0)';
+      var handR = $('handR');
+      if (handR) handR.style.transform = '';
     }
   }
 
@@ -1487,11 +1495,11 @@
     clearTimeout(mouseModeTimer);
     setUsingMouse(false);
     handAlt = !handAlt;
-    var hand = document.querySelector(handAlt ? '.hand-l' : '.hand-r');
-    if (hand) {
-      hand.animate([
+    var armRig = document.querySelector(handAlt ? '.arm-l-rig' : '.arm-r-rig');
+    if (armRig) {
+      armRig.animate([
         { transform: 'translateY(0)' },
-        { transform: 'translateY(3.5px) scale(.96)' },
+        { transform: 'translateY(2.8px)' },
         { transform: 'translateY(0)' }
       ], { duration: 115, easing: 'ease-out' });
     }
@@ -1519,11 +1527,12 @@
     var handR = $('handR');
     var wheel = document.querySelector('.mouse-wheel');
     if (evt.type === 'click') {
-      if (handR) {
-        handR.animate([
-          { transform: 'translate(46px,-1px)' },
-          { transform: 'translate(46px,2px) scale(.96)' },
-          { transform: 'translate(46px,-1px)' }
+      var armRig = document.querySelector('.arm-r-rig');
+      if (armRig) {
+        armRig.animate([
+          { transform: 'translateY(0)' },
+          { transform: 'translateY(2.8px)' },
+          { transform: 'translateY(0)' }
         ], { duration: 120, easing: 'ease-out' });
       }
       if (wheel) {
@@ -1548,7 +1557,7 @@
       clearTimeout(mouseResetTimer);
       mouseResetTimer = setTimeout(function () {
         if (rig) rig.style.transform = 'translate(0,0)';
-        if (handR && $('pet').classList.contains('using-mouse')) handR.style.transform = '';
+        if (handR) handR.style.transform = '';
       }, 260);
     }
   });
